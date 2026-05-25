@@ -34,21 +34,24 @@ jobs:
           echo "Commit message:"
           echo "$COMMIT_MSG"
 
-          # Determine bump type from PR title prefix or merge commit branch name
-          if echo "$COMMIT_MSG" | grep -qiE '^\[breaking\]|from [^ ]*/breaking/'; then
+          # Determine bump type from:
+          #   1. Commit message prefix (e.g. "breaking: ...", "feature: ...", "bug: ...")
+          #   2. Merge commit branch name (e.g. "from user/breaking/...")
+          #   3. Any other branch name in the merge commit
+          if echo "$COMMIT_MSG" | grep -qiE '^breaking:|from [^ ]*/breaking/'; then
             BUMP="major"
             MAJOR=$((MAJOR + 1))
             MINOR=0
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^\[feature\]|from [^ ]*/feature/'; then
+          elif echo "$COMMIT_MSG" | grep -qiE '^feature:|from [^ ]*/feature/'; then
             BUMP="minor"
             MINOR=$((MINOR + 1))
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^\[bug\]|from [^ ]*/bug/'; then
+          elif echo "$COMMIT_MSG" | grep -qiE '^bug:|from [^ ]*/bug/'; then
             BUMP="patch"
             PATCH=$((PATCH + 1))
           else
-            # Direct push to main or unrecognised prefix → patch
+            # Direct push to main, dependabot, or unrecognised prefix → patch
             BUMP="patch"
             PATCH=$((PATCH + 1))
           fi
