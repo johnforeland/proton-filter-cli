@@ -69,7 +69,6 @@ Environment variables:
 
   PROTON_CREDENTIALS_FILE  Override credentials file path
                            (default: $XDG_CONFIG_HOME/proton-filter-cli/credentials.json)
-  PROTON_API_BASE          Override API base URL (optional, all commands)
 
 Proton rotates the refresh token on every use. Rotated tokens are always
 persisted to the credentials cache file, regardless of the original auth
@@ -112,11 +111,9 @@ func runLogin() int {
 		return 1
 	}
 
-	apiBase := apiBaseFromEnv()
-
 	fmt.Fprintln(os.Stderr, "Connecting to Proton Mail and performing SRP authentication…")
 
-	creds, err := auth.Login(apiBase, username, password)
+	creds, err := auth.Login(api.DefaultAPIBase, username, password)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
@@ -155,15 +152,17 @@ func runSync(args []string) int {
 		return 1
 	}
 
-	apiBase := apiBaseFromEnv()
-	client, ok := buildClient(apiBase)
-	if !ok {
-		return 1
-	}
-
+	// Validate local preconditions before authenticating — token refresh is
+	// irreversible, so we must not consume a refresh token for a command
+	// that will fail due to a local issue (e.g. missing filters directory).
 	local, err := sieve.LoadDir(*filtersDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: loading filters from %q: %v\n", *filtersDir, err)
+		return 1
+	}
+
+	client, ok := buildClient()
+	if !ok {
 		return 1
 	}
 
@@ -193,8 +192,7 @@ func runSync(args []string) int {
 // ---- list ----
 
 func runList() int {
-	apiBase := apiBaseFromEnv()
-	client, ok := buildClient(apiBase)
+	client, ok := buildClient()
 	if !ok {
 		return 1
 	}
@@ -226,13 +224,6 @@ func runList() int {
 
 // ---- helpers ----
 
-func apiBaseFromEnv() string {
-	if base := os.Getenv("PROTON_API_BASE"); base != "" {
-		return base
-	}
-	return api.DefaultAPIBase
-}
-
 // buildClient returns a configured API client.
 //
 // Authentication is attempted as a cascade — each source is tried in order,
@@ -246,7 +237,7 @@ func apiBaseFromEnv() string {
 // subsequent runs work automatically, regardless of which source was used.
 //
 // Sensitive values are never written to stdout or stderr.
-func buildClient(apiBase string) (*api.Client, bool) {
+func buildClient() (*api.Client, bool) {
 	envUID := os.Getenv("PROTON_UID")
 	envRefresh := os.Getenv("PROTON_REFRESH_TOKEN")
 	username := os.Getenv("PROTON_USERNAME")
@@ -268,7 +259,7 @@ func buildClient(apiBase string) (*api.Client, bool) {
 			fmt.Fprintf(os.Stderr, "warning: loading cached credentials: %v\n", err)
 		}
 		if stored != nil {
-			access, refresh, err := auth.RefreshTokens(apiBase, stored.UID, stored.RefreshToken)
+			access, refresh, err := auth.RefreshTokens(api.DefaultAPIBase, stored.UID, stored.RefreshToken)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "warning: cached token refresh failed, trying next auth source: %v\n", err)
 			} else {
@@ -287,7 +278,7 @@ func buildClient(apiBase string) (*api.Client, bool) {
 
 	// --- Source 2: PROTON_UID + PROTON_REFRESH_TOKEN env vars ---
 	if !authenticated && envUID != "" && envRefresh != "" {
-		access, refresh, err := auth.RefreshTokens(apiBase, envUID, envRefresh)
+		access, refresh, err := auth.RefreshTokens(api.DefaultAPIBase, envUID, envRefresh)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: env-var token refresh failed, trying next auth source: %v\n", err)
 		} else {
@@ -306,7 +297,7 @@ func buildClient(apiBase string) (*api.Client, bool) {
 
 	// --- Source 3: PROTON_USERNAME + PROTON_PASSWORD (SRP login) ---
 	if !authenticated && username != "" && password != "" {
-		creds, err := auth.Login(apiBase, username, []byte(password))
+		creds, err := auth.Login(api.DefaultAPIBase, username, []byte(password))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 			return nil, false
@@ -339,8 +330,8 @@ Supply credentials using one of these methods:
 		return nil, false
 	}
 
-	client := api.New(apiBase, uid, accessToken, func() (string, error) {
-		newAccess, rotatedRefresh, err := auth.RefreshTokens(apiBase, uid, currentRefresh)
+	client := api.New(api.DefaultAPIBase, uid, accessToken, func() (string, error) {
+		newAccess, rotatedRefresh, err := auth.RefreshTokens(api.DefaultAPIBase, uid, currentRefresh)
 		if err != nil {
 			return "", err
 		}

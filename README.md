@@ -117,7 +117,6 @@ Proton rotates the refresh token on every use. The CLI always persists rotated t
 | `PROTON_USERNAME` | `login`, `sync`, `list` | Proton account username (prompted by `login` if unset) |
 | `PROTON_PASSWORD` | `login`, `sync`, `list` | Proton account password (prompted by `login` if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Override credentials file path (default: `$XDG_CONFIG_HOME/proton-filter-cli/credentials.json`) |
-| `PROTON_API_BASE` | all | Override API base URL (optional) |
 
 > The CLI never writes credentials to stdout or stderr. Tokens live only in the credentials file (mode `0600`) and in memory.
 

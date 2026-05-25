@@ -88,11 +88,11 @@ runs:
         fi
 
         # ── build CLI arguments ──
-        ARGS="$INPUT_COMMAND"
+        CMD_ARGS=("$INPUT_COMMAND")
         if [ "$INPUT_COMMAND" = "sync" ]; then
-          ARGS="$ARGS --filters-dir $INPUT_FILTERS_DIR"
+          CMD_ARGS+=("--filters-dir" "$INPUT_FILTERS_DIR")
           if [ "$INPUT_DRY_RUN" = "true" ]; then
-            ARGS="$ARGS --dry-run"
+            CMD_ARGS+=("--dry-run")
           fi
         fi
 
@@ -104,7 +104,7 @@ runs:
         #    2. PROTON_UID + PROTON_REFRESH_TOKEN env vars
         #    3. PROTON_USERNAME + PROTON_PASSWORD env vars (SRP login)
         #    Rotated tokens are always saved back to PROTON_CREDENTIALS_FILE.
-        proton-filter-cli $ARGS
+        proton-filter-cli "${CMD_ARGS[@]}"
 
     - name: Cache updated credentials
       if: always()
