@@ -1,0 +1,40 @@
+name: PR Title
+
+on:
+  pull_request:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  prefix-title:
+    name: Auto-prefix PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set PR title from branch name
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+
+          # Extract prefix and slug from branch name
+          if [[ "$BRANCH" =~ ^(feature|bug|breaking)/(.+)$ ]]; then
+            PREFIX="${BASH_REMATCH[1]}"
+            SLUG="${BASH_REMATCH[2]}"
+          else
+            echo "Branch '$BRANCH' does not match a known prefix — skipping."
+            exit 0
+          fi
+
+          # Convert hyphens/underscores to spaces for a readable title
+          TITLE_BODY="${SLUG//-/ }"
+          TITLE_BODY="${TITLE_BODY//_/ }"
+          NEW_TITLE="[${PREFIX}] ${TITLE_BODY}"
+
+          echo "Setting PR #${PR_NUMBER} title to: ${NEW_TITLE}"
+          gh pr edit "$PR_NUMBER" \
+            --repo "${{ github.repository }}" \
+            --title "$NEW_TITLE"

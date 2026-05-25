@@ -1,0 +1,114 @@
+name: "Proton Filter Sync"
+description: "Sync local .sieve filter files to Proton Mail with automatic token rotation via cache"
+branding:
+  icon: "mail"
+  color: "purple"
+
+inputs:
+  command:
+    description: "CLI command to run: sync or list"
+    required: false
+    default: "sync"
+  filters-dir:
+    description: "Path to directory containing .sieve files"
+    required: false
+    default: "./filters"
+  dry-run:
+    description: "Preview changes without applying them"
+    required: false
+    default: "false"
+  proton-uid:
+    description: "Proton UID (used to seed the credentials cache on first run)"
+    required: false
+  proton-refresh-token:
+    description: "Proton refresh token (used to seed the credentials cache on first run)"
+    required: false
+  proton-username:
+    description: "Proton username (fallback: SRP login each run)"
+    required: false
+  proton-password:
+    description: "Proton password (fallback: SRP login each run)"
+    required: false
+  version:
+    description: "proton-filter-cli version to install (Go module version, e.g. latest or v1.2.3)"
+    required: false
+    default: "latest"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.26"
+
+    - name: Install proton-filter-cli
+      shell: bash
+      run: go install "github.com/johnforeland/proton-filter-cli/cmd/proton-filter-cli@${{ inputs.version }}"
+
+    - name: Restore cached credentials
+      id: cache-restore
+      uses: actions/cache/restore@v4
+      with:
+        path: /tmp/proton-filter-cli-creds
+        key: proton-creds-${{ github.run_id }}
+        restore-keys: proton-creds-
+
+    - name: Sync filters
+      shell: bash
+      env:
+        PROTON_UID: ${{ inputs.proton-uid }}
+        PROTON_REFRESH_TOKEN: ${{ inputs.proton-refresh-token }}
+        PROTON_USERNAME: ${{ inputs.proton-username }}
+        PROTON_PASSWORD: ${{ inputs.proton-password }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_FILTERS_DIR: ${{ inputs.filters-dir }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        PROTON_CREDENTIALS_FILE: /tmp/proton-filter-cli-creds/credentials.json
+      run: |
+        set -euo pipefail
+
+        # ── mask every sensitive value so GitHub never prints them ──
+        for v in "$PROTON_UID" "$PROTON_REFRESH_TOKEN" "$PROTON_USERNAME" "$PROTON_PASSWORD"; do
+          if [ -n "$v" ]; then echo "::add-mask::$v"; fi
+        done
+        # Also mask any token that may already sit in the cached credentials file
+        if [ -f "$PROTON_CREDENTIALS_FILE" ]; then
+          for v in $(python3 -c "
+        import json, sys, pathlib
+        p = pathlib.Path(sys.argv[1])
+        if p.exists():
+            d = json.loads(p.read_text())
+            for k in ('uid','refresh_token'):
+                if k in d and d[k]:
+                    print(d[k])
+        " "$PROTON_CREDENTIALS_FILE" 2>/dev/null || true); do
+            echo "::add-mask::$v"
+          done
+        fi
+
+        # ── build CLI arguments ──
+        ARGS="$INPUT_COMMAND"
+        if [ "$INPUT_COMMAND" = "sync" ]; then
+          ARGS="$ARGS --filters-dir $INPUT_FILTERS_DIR"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+        fi
+
+        # ── ensure cache directory exists ──
+        mkdir -p "$(dirname "$PROTON_CREDENTIALS_FILE")"
+
+        # ── run CLI — it handles the full auth cascade internally:
+        #    1. cached credentials file
+        #    2. PROTON_UID + PROTON_REFRESH_TOKEN env vars
+        #    3. PROTON_USERNAME + PROTON_PASSWORD env vars (SRP login)
+        #    Rotated tokens are always saved back to PROTON_CREDENTIALS_FILE.
+        proton-filter-cli $ARGS
+
+    - name: Cache updated credentials
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: /tmp/proton-filter-cli-creds
+        key: proton-creds-${{ github.run_id }}

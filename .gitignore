@@ -1,0 +1,16 @@
+# Compiled binary
+proton-filter-cli
+
+# GoReleaser output
+dist/
+
+# Environment files
+*.env
+.env*
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Local/scratch sieve files
+*.local.sieve

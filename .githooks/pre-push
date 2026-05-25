@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Enforce branch naming convention.
+# Allowed: main, feature/*, bug/*, breaking/*
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+
+if [[ -z "$branch" ]]; then
+  # Detached HEAD (CI, rebase, etc.) — allow
+  exit 0
+fi
+
+if [[ "$branch" == "main" ]] || [[ "$branch" =~ ^(feature|bug|breaking)/.+ ]]; then
+  exit 0
+fi
+
+cat >&2 <<EOF
+ERROR: Branch name '$branch' does not follow the naming convention.
+
+Allowed patterns:
+  main
+  feature/<description>
+  bug/<description>
+  breaking/<description>
+
+Examples:
+  feature/add-login
+  bug/fix-token-refresh
+  breaking/remove-v1-api
+EOF
+exit 1
