@@ -48,7 +48,7 @@ runs:
 
     - name: Restore cached credentials
       id: cache-restore
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
         path: /tmp/proton-filter-cli-creds
         key: proton-creds-${{ github.run_id }}
@@ -108,7 +108,7 @@ runs:
 
     - name: Cache updated credentials
       if: always()
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v5
       with:
         path: /tmp/proton-filter-cli-creds
         key: proton-creds-${{ github.run_id }}
