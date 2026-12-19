@@ -29,8 +29,9 @@ jobs:
           VERSION="${LATEST_TAG#v}"
           IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
 
-          # Read the full commit message (subject + body)
-          COMMIT_MSG=$(git log -1 --format="%B")
+          # Only the subject decides: a squash merge's body lists every
+          # commit of the branch, whatever their prefixes.
+          COMMIT_MSG=$(git log -1 --format="%s")
           echo "Commit message:"
           echo "$COMMIT_MSG"
 
