@@ -203,7 +203,7 @@ Run `proton-filter-cli login --print-secrets` and set the two secrets it prints,
 concurrency: proton-sync # refresh tokens work only once, so never run two at a time
 
 steps:
-  - uses: johnforeland/proton-filter-cli@main
+  - uses: johnforeland/proton-filter-cli@v1.0.0
     with:
       proton-uid: ${{ secrets.PROTON_UID }}
       proton-refresh-token: ${{ secrets.PROTON_REFRESH_TOKEN }}
@@ -216,7 +216,7 @@ Each run saves the rotated token in the Actions cache for the next one. GitHub r
 ### Without 2FA: username and password
 
 ```yaml
-- uses: johnforeland/proton-filter-cli@main
+- uses: johnforeland/proton-filter-cli@v1.0.0
   with:
     proton-username: ${{ secrets.PROTON_USERNAME }}
     proton-password: ${{ secrets.PROTON_PASSWORD }}
@@ -236,10 +236,10 @@ Each run saves the rotated token in the Actions cache for the next one. GitHub r
 | `proton-refresh-token` | | Proton refresh token (needs `cache-credentials`) |
 | `proton-username` | | Proton username (not for accounts with 2FA) |
 | `proton-password` | | Proton password (not for accounts with 2FA) |
-| `version` | `latest` | CLI version to install (Go module version) |
 
 ### Security
 
+- The ref in `uses:` decides both the action and the CLI, which is built from that same commit. Pin a release tag such as `@v1.0.0`, or for the strictest pin a full commit SHA (`@<sha> # v1.0.0`), rather than `@main`.
 - The refresh token gives full access to your Proton account, and pull requests from forks can read a public repository's cache. The action therefore refuses `cache-credentials` unless the repository is private.
 - In a private repository, anyone who can run workflows can read the cache.
 - Secret inputs and cached tokens are masked in logs.
@@ -264,7 +264,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: johnforeland/proton-filter-cli@main
+      - uses: johnforeland/proton-filter-cli@v1.0.0
         with:
           proton-username: ${{ secrets.PROTON_USERNAME }}
           proton-password: ${{ secrets.PROTON_PASSWORD }}
