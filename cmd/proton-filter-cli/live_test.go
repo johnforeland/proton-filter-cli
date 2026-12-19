@@ -283,6 +283,10 @@ func TestLive_DryRunNeverWrites(t *testing.T) {
 				if sc.delete {
 					args = append(args, "--delete")
 				}
+				if sc.want == nil {
+					// The offline check would stop it before Proton sees it.
+					args = append(args, "--skip-local-check")
+				}
 				wantExit := 0
 				if sc.want == nil {
 					wantExit = 1
