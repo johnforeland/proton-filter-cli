@@ -17,17 +17,25 @@ inputs:
     description: "Preview changes without applying them"
     required: false
     default: "false"
+  delete:
+    description: "Delete server filters that have no local file"
+    required: false
+    default: "false"
+  cache-credentials:
+    description: "Keep the rotated refresh token in the Actions cache between runs. Needed for token-based auth. Refused in public repositories, where pull requests from forks can read the cache"
+    required: false
+    default: "false"
   proton-uid:
-    description: "Proton UID (used to seed the credentials cache on first run)"
+    description: "Proton UID from 'proton-filter-cli login --print-secrets' (needs cache-credentials)"
     required: false
   proton-refresh-token:
-    description: "Proton refresh token (used to seed the credentials cache on first run)"
+    description: "Proton refresh token from 'proton-filter-cli login --print-secrets' (needs cache-credentials)"
     required: false
   proton-username:
-    description: "Proton username (fallback: SRP login each run)"
+    description: "Proton username (logs in each run; not for accounts with 2FA)"
     required: false
   proton-password:
-    description: "Proton password (fallback: SRP login each run)"
+    description: "Proton password (logs in each run; not for accounts with 2FA)"
     required: false
   version:
     description: "proton-filter-cli version to install (Go module version, e.g. latest or v1.2.3)"
@@ -37,21 +45,47 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Check credential settings
+      shell: bash
+      env:
+        CACHE_CREDENTIALS: ${{ inputs.cache-credentials }}
+        HAS_TOKEN: ${{ inputs.proton-refresh-token != '' }}
+        IS_PRIVATE: ${{ github.event.repository.private }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        if [ "$CACHE_CREDENTIALS" != "true" ]; then
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "::warning::Refresh tokens work only once. Without cache-credentials, the next run cannot log in with this one."
+          fi
+          exit 0
+        fi
+        # Some events, such as schedule, do not include the repository.
+        if [ -z "$IS_PRIVATE" ]; then
+          IS_PRIVATE=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+        fi
+        if [ "$IS_PRIVATE" != "true" ]; then
+          echo "::error::cache-credentials is refused in public repositories: pull requests from forks can read the cache, and the token gives full access to the Proton account."
+          exit 1
+        fi
+
     - name: Setup Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: "1.26"
 
     - name: Install proton-filter-cli
       shell: bash
-      run: go install "github.com/johnforeland/proton-filter-cli/cmd/proton-filter-cli@${{ inputs.version }}"
+      env:
+        CLI_VERSION: ${{ inputs.version }}
+      run: go install "github.com/johnforeland/proton-filter-cli/cmd/proton-filter-cli@${CLI_VERSION}"
 
     - name: Restore cached credentials
-      id: cache-restore
-      uses: actions/cache/restore@v4
+      if: inputs.cache-credentials == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: /tmp/proton-filter-cli-creds
-        key: proton-creds-${{ github.run_id }}
+        path: ${{ runner.temp }}/proton-filter-cli-creds
+        key: proton-creds-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: proton-creds-
 
     - name: Sync filters
@@ -64,7 +98,8 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_FILTERS_DIR: ${{ inputs.filters-dir }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
-        PROTON_CREDENTIALS_FILE: /tmp/proton-filter-cli-creds/credentials.json
+        INPUT_DELETE: ${{ inputs.delete }}
+        PROTON_CREDENTIALS_FILE: ${{ runner.temp }}/proton-filter-cli-creds/credentials.json
       run: |
         set -euo pipefail
 
@@ -94,9 +129,12 @@ runs:
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             CMD_ARGS+=("--dry-run")
           fi
+          if [ "$INPUT_DELETE" = "true" ]; then
+            CMD_ARGS+=("--delete")
+          fi
         fi
 
-        # ── ensure cache directory exists ──
+        # ── ensure credentials directory exists ──
         mkdir -p "$(dirname "$PROTON_CREDENTIALS_FILE")"
 
         # ── run CLI — it handles the full auth cascade internally:
@@ -107,8 +145,8 @@ runs:
         proton-filter-cli "${CMD_ARGS[@]}"
 
     - name: Cache updated credentials
-      if: always()
-      uses: actions/cache/save@v4
+      if: always() && inputs.cache-credentials == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: /tmp/proton-filter-cli-creds
-        key: proton-creds-${{ github.run_id }}
+        path: ${{ runner.temp }}/proton-filter-cli-creds
+        key: proton-creds-${{ github.run_id }}-${{ github.run_attempt }}

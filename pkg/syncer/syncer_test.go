@@ -19,6 +19,15 @@ type mockClient struct {
 	updatedIDs    []string
 	deletedIDs    []string
 	nextCreatedID string
+	invalid       map[string]bool // scripts that ValidateSieve rejects
+	updatedStatus []int
+}
+
+func (m *mockClient) ValidateSieve(sieve string) error {
+	if m.invalid[sieve] {
+		return errors.New("line 1: unknown command")
+	}
+	return nil
 }
 
 func (m *mockClient) ListFilters() ([]api.Filter, error) {
@@ -40,11 +49,12 @@ func (m *mockClient) CreateFilter(name, sieve string) (*api.Filter, error) {
 	return &api.Filter{ID: id, Name: name, Sieve: sieve}, nil
 }
 
-func (m *mockClient) UpdateFilter(id, name, sieve string) (*api.Filter, error) {
+func (m *mockClient) UpdateFilter(id, name, sieve string, status int) (*api.Filter, error) {
 	if m.updateErr != nil {
 		return nil, m.updateErr
 	}
 	m.updatedIDs = append(m.updatedIDs, id)
+	m.updatedStatus = append(m.updatedStatus, status)
 	return &api.Filter{ID: id, Name: name, Sieve: sieve}, nil
 }
 
@@ -66,7 +76,7 @@ func TestSync_Create(t *testing.T) {
 		"new-filter": `require ["fileinto"];`,
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -91,7 +101,7 @@ func TestSync_Update(t *testing.T) {
 		"existing-filter": "# new content",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -112,9 +122,9 @@ func TestSync_Delete(t *testing.T) {
 			{ID: "srv-del", Name: "removed-filter", Sieve: "# some sieve"},
 		},
 	}
-	local := map[string]string{} // local is empty
+	local := map[string]string{"other": "# other"}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{Delete: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,7 +150,7 @@ func TestSync_Skip(t *testing.T) {
 		"unchanged-filter": sieve,
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -166,7 +176,7 @@ func TestSync_WhitespaceTrimmedForComparison(t *testing.T) {
 		"ws-filter": "# sieve",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -190,7 +200,7 @@ func TestSync_DryRun_NoMutations(t *testing.T) {
 		"new-thing": "# new sieve",
 	}
 
-	result, err := Sync(local, mc, true /*dryRun*/)
+	result, err := Sync(local, mc, Options{DryRun: true, Delete: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -218,7 +228,7 @@ func TestSync_ListFiltersError(t *testing.T) {
 	mc := &mockClient{
 		listErr: errors.New("network error"),
 	}
-	_, err := Sync(map[string]string{}, mc, false)
+	_, err := Sync(map[string]string{}, mc, Options{})
 	if err == nil {
 		t.Error("expected error when ListFilters fails")
 	}
@@ -234,7 +244,7 @@ func TestSync_CreateError_CollectedNotFatal(t *testing.T) {
 		"filter-b": "# b",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("Sync itself should not return an error; errors go into Result: %v", err)
 	}
@@ -254,7 +264,7 @@ func TestSync_UpdateError_CollectedNotFatal(t *testing.T) {
 		"my-filter": "# new",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected fatal error: %v", err)
 	}
@@ -271,7 +281,7 @@ func TestSync_DeleteError_CollectedNotFatal(t *testing.T) {
 		deleteErr: errors.New("permission denied"),
 	}
 
-	result, err := Sync(map[string]string{}, mc, false)
+	result, err := Sync(map[string]string{"other": "# other"}, mc, Options{Delete: true})
 	if err != nil {
 		t.Fatalf("unexpected fatal error: %v", err)
 	}
@@ -294,7 +304,7 @@ func TestSync_MixedOperations(t *testing.T) {
 		"new-one":   "# fresh",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{Delete: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -351,11 +361,99 @@ func TestSync_MultipleErrors(t *testing.T) {
 		"existing": "# new",
 	}
 
-	result, err := Sync(local, mc, false)
+	result, err := Sync(local, mc, Options{})
 	if err != nil {
 		t.Fatalf("unexpected fatal error: %v", err)
 	}
 	if len(result.Errors) == 0 {
 		t.Error("expected collected errors, got none")
+	}
+}
+
+func TestSync_KeepsServerOnlyFiltersByDefault(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "made-in-ui"}}}
+	result, err := Sync(map[string]string{}, mc, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mc.deletedIDs) != 0 {
+		t.Errorf("deleted %v", mc.deletedIDs)
+	}
+	if !hasChange(result.Changes, ActionUnmanaged, "made-in-ui") {
+		t.Errorf("expected an unmanaged filter, got %v", result.Changes)
+	}
+}
+
+func TestSync_DeleteRefusesEmptyLocal(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "a"}}}
+	if _, err := Sync(nil, mc, Options{Delete: true}); !errors.Is(err, ErrNothingToKeep) {
+		t.Errorf("error = %v, want ErrNothingToKeep", err)
+	}
+	if len(mc.deletedIDs) != 0 {
+		t.Errorf("deleted %v", mc.deletedIDs)
+	}
+}
+
+func TestSync_DuplicateServerNames(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "a"}, {ID: "2", Name: "a"}}}
+	if _, err := Sync(map[string]string{"a": "# new", "b": "# b"}, mc, Options{}); err == nil {
+		t.Error("expected an error")
+	}
+	if len(mc.createdNames)+len(mc.updatedIDs) != 0 {
+		t.Error("changed filters despite the error")
+	}
+}
+
+func TestSync_KeepsStatusOnUpdate(t *testing.T) {
+	for _, status := range []int{0, 1} {
+		mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "a", Status: status, Sieve: "# old"}}}
+		if _, err := Sync(map[string]string{"a": "# new"}, mc, Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if len(mc.updatedStatus) != 1 || mc.updatedStatus[0] != status {
+			t.Errorf("updated status = %v, want [%d]", mc.updatedStatus, status)
+		}
+	}
+}
+
+func TestSync_InvalidScriptStopsEverything(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		mc := &mockClient{
+			filters: []api.Filter{{ID: "1", Name: "gone"}},
+			invalid: map[string]bool{"bad": true},
+		}
+		local := map[string]string{"a": "good", "b": "bad"}
+		if _, err := Sync(local, mc, Options{DryRun: dryRun, Delete: true}); err == nil {
+			t.Error("expected an error")
+		}
+		if len(mc.createdNames)+len(mc.deletedIDs) != 0 {
+			t.Error("changed filters despite an invalid script")
+		}
+	}
+}
+
+func TestSync_MarksFailedChanges(t *testing.T) {
+	mc := &mockClient{createErr: errors.New("quota exceeded")}
+	result, err := Sync(map[string]string{"a": "# a"}, mc, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Changes) != 1 || result.Changes[0].Err == nil {
+		t.Errorf("failure not marked: %+v", result.Changes)
+	}
+}
+
+func TestSync_StableOrder(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "z"}, {ID: "2", Name: "y"}}}
+	result, err := Sync(map[string]string{"c": "", "a": "", "b": ""}, mc, Options{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for _, c := range result.Changes {
+		got += c.Name
+	}
+	if got != "abcyz" {
+		t.Errorf("order = %q, want %q", got, "abcyz")
 	}
 }

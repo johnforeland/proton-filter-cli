@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"os"
@@ -15,6 +16,9 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 )
 
+// apiBase is a variable only so tests can point it at a local server.
+var apiBase = api.DefaultAPIBase
+
 func main() {
 	if len(os.Args) < 2 {
 		printUsage()
@@ -23,7 +27,7 @@ func main() {
 
 	switch os.Args[1] {
 	case "login":
-		os.Exit(runLogin())
+		os.Exit(runLogin(os.Args[2:]))
 	case "sync":
 		os.Exit(runSync(os.Args[2:]))
 	case "list":
@@ -39,16 +43,21 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `proton-filter-cli — sync local sieve files to Proton Mail
 
 Usage:
-  proton-filter-cli login                 SRP login; prints UID + RefreshToken
+  proton-filter-cli login [flags]         Log in and save the session
   proton-filter-cli sync [flags]          Sync local filters to Proton Mail
   proton-filter-cli list                  Print current server-side filters
 
+Login flags:
+  --print-secrets       Print 'gh secret set' commands for a new CI session
+                        instead of saving it on this machine
+
 Sync flags:
+  --delete              Delete server filters that have no local file
   --dry-run             Show planned changes without applying them
   --filters-dir <path>  Directory containing .sieve files (default: ./filters)
 
-The login command prompts for username and password interactively.
-Password input is hidden. Set PROTON_USERNAME and/or PROTON_PASSWORD
+The login command prompts for username, password and, if the account uses
+one, a two-factor code. Password input is hidden. Set PROTON_USERNAME and/or PROTON_PASSWORD
 environment variables to skip the prompts (e.g. for scripted use).
 
 Environment variables:
@@ -65,10 +74,13 @@ Environment variables:
                                             rotated token is saved to the
                                             cache for future runs
     3. PROTON_USERNAME + PROTON_PASSWORD  — SRP login; session is saved
-                                            to the cache automatically
+                                            to the cache automatically; not
+                                            possible for accounts with 2FA
 
   PROTON_CREDENTIALS_FILE  Override credentials file path
-                           (default: $XDG_CONFIG_HOME/proton-filter-cli/credentials.json)
+                           (default: proton-filter-cli/credentials.json in
+                           ~/Library/Application Support on macOS, or in
+                           $XDG_CONFIG_HOME or ~/.config on Linux)
 
 Proton rotates the refresh token on every use. Rotated tokens are always
 persisted to the credentials cache file, regardless of the original auth
@@ -82,7 +94,13 @@ tokens automatically.`)
 
 // ---- login ----
 
-func runLogin() int {
+func runLogin(args []string) int {
+	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	printSecrets := fs.Bool("print-secrets", false, "print 'gh secret set' commands for a new CI session instead of saving it")
+	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+
 	username := os.Getenv("PROTON_USERNAME")
 	if username == "" {
 		fmt.Fprint(os.Stderr, "Proton username: ")
@@ -113,10 +131,20 @@ func runLogin() int {
 
 	fmt.Fprintln(os.Stderr, "Connecting to Proton Mail and performing SRP authentication…")
 
-	creds, err := auth.Login(api.DefaultAPIBase, username, password)
+	creds, err := auth.LoginWithTOTP(apiBase, username, password, promptTOTP)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
+	}
+
+	if *printSecrets {
+		// Refresh tokens are single-use, so a session shared by this machine
+		// and CI would break whichever of them refreshes second.
+		fmt.Fprintln(os.Stderr, "Login successful. This session is for CI only and was not saved on this machine.")
+		fmt.Fprintln(os.Stderr, "Run these in the repository that syncs your filters. They contain secrets:")
+		fmt.Fprintln(os.Stderr, "")
+		fmt.Printf("gh secret set PROTON_UID --body %q\ngh secret set PROTON_REFRESH_TOKEN --body %q\n", creds.UID, creds.RefreshToken)
+		return 0
 	}
 
 	credsPath, err := credentialsPath()
@@ -135,11 +163,16 @@ func runLogin() int {
 	fmt.Fprintln(os.Stderr, "Login successful.")
 	fmt.Fprintf(os.Stderr, "Credentials saved to %s\n", credsPath)
 	fmt.Fprintln(os.Stderr, "Subsequent sync / list calls will use this file automatically.")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "To update GitHub Actions secrets for the current repo, run:")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintf(os.Stdout, "gh secret set PROTON_UID --body %q\ngh secret set PROTON_REFRESH_TOKEN --body %q\n", creds.UID, creds.RefreshToken)
 	return 0
+}
+
+// promptTOTP asks for a two-factor code on the terminal.
+func promptTOTP() (string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", auth.ErrTwoFactorRequired
+	}
+	fmt.Fprint(os.Stderr, "Two-factor code: ")
+	return bufio.NewReader(os.Stdin).ReadString('\n')
 }
 
 // ---- sync ----
@@ -147,6 +180,7 @@ func runLogin() int {
 func runSync(args []string) int {
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	dryRun := fs.Bool("dry-run", false, "print planned changes without applying them")
+	del := fs.Bool("delete", false, "delete server filters that have no local file")
 	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
 	if err := fs.Parse(args); err != nil {
 		return 1
@@ -161,6 +195,11 @@ func runSync(args []string) int {
 		return 1
 	}
 
+	if *del && len(local) == 0 {
+		fmt.Fprintf(os.Stderr, "error: %v in %q\n", syncer.ErrNothingToKeep, *filtersDir)
+		return 1
+	}
+
 	client, ok := buildClient()
 	if !ok {
 		return 1
@@ -171,7 +210,7 @@ func runSync(args []string) int {
 		fmt.Fprintln(os.Stderr, "")
 	}
 
-	result, err := syncer.Sync(local, client, *dryRun)
+	result, err := syncer.Sync(local, client, syncer.Options{DryRun: *dryRun, Delete: *del})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
 		return 1
@@ -259,7 +298,7 @@ func buildClient() (*api.Client, bool) {
 			fmt.Fprintf(os.Stderr, "warning: loading cached credentials: %v\n", err)
 		}
 		if stored != nil {
-			access, refresh, err := auth.RefreshTokens(api.DefaultAPIBase, stored.UID, stored.RefreshToken)
+			access, refresh, err := auth.RefreshTokens(apiBase, stored.UID, stored.RefreshToken)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "warning: cached token refresh failed, trying next auth source: %v\n", err)
 			} else {
@@ -278,7 +317,7 @@ func buildClient() (*api.Client, bool) {
 
 	// --- Source 2: PROTON_UID + PROTON_REFRESH_TOKEN env vars ---
 	if !authenticated && envUID != "" && envRefresh != "" {
-		access, refresh, err := auth.RefreshTokens(api.DefaultAPIBase, envUID, envRefresh)
+		access, refresh, err := auth.RefreshTokens(apiBase, envUID, envRefresh)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: env-var token refresh failed, trying next auth source: %v\n", err)
 		} else {
@@ -297,7 +336,7 @@ func buildClient() (*api.Client, bool) {
 
 	// --- Source 3: PROTON_USERNAME + PROTON_PASSWORD (SRP login) ---
 	if !authenticated && username != "" && password != "" {
-		creds, err := auth.Login(api.DefaultAPIBase, username, []byte(password))
+		creds, err := auth.Login(apiBase, username, []byte(password))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 			return nil, false
@@ -323,15 +362,15 @@ Supply credentials using one of these methods:
     (recommended for CI — rotate after each use).
 
   • Set PROTON_USERNAME and PROTON_PASSWORD environment variables
-    (SRP login will run automatically).
+    (SRP login will run automatically; not for accounts with 2FA).
 
   • Run 'proton-filter-cli login' interactively to create a
     cached session (for local development only).`)
 		return nil, false
 	}
 
-	client := api.New(api.DefaultAPIBase, uid, accessToken, func() (string, error) {
-		newAccess, rotatedRefresh, err := auth.RefreshTokens(api.DefaultAPIBase, uid, currentRefresh)
+	client := api.New(apiBase, uid, accessToken, func() (string, error) {
+		newAccess, rotatedRefresh, err := auth.RefreshTokens(apiBase, uid, currentRefresh)
 		if err != nil {
 			return "", err
 		}
@@ -373,24 +412,30 @@ func printChanges(result *syncer.Result, dryRun bool) {
 	}
 
 	counts := map[syncer.Action]int{}
+	failed := 0
 	for _, c := range result.Changes {
+		if c.Err != nil {
+			failed++
+			fmt.Printf("FAILED  %s  %s\n", c.Action, c.Name)
+			continue
+		}
 		counts[c.Action]++
 		switch c.Action {
-		case syncer.ActionCreate:
-			fmt.Printf("%screate  %s\n", prefix, c.Name)
-		case syncer.ActionUpdate:
-			fmt.Printf("%supdate  %s\n", prefix, c.Name)
-		case syncer.ActionDelete:
-			fmt.Printf("%sdelete  %s\n", prefix, c.Name)
 		case syncer.ActionSkip:
 			// Skips are noisy; omit them from normal output.
+		case syncer.ActionUnmanaged:
+			fmt.Printf("%skeep    %s (no local file; use --delete to remove it)\n", prefix, c.Name)
+		default:
+			fmt.Printf("%s%s  %s\n", prefix, c.Action, c.Name)
 		}
 	}
 
-	fmt.Printf("\n%d create, %d update, %d delete, %d unchanged\n",
+	fmt.Printf("\n%d create, %d update, %d delete, %d unchanged, %d unmanaged, %d failed\n",
 		counts[syncer.ActionCreate],
 		counts[syncer.ActionUpdate],
 		counts[syncer.ActionDelete],
 		counts[syncer.ActionSkip],
+		counts[syncer.ActionUnmanaged],
+		failed,
 	)
 }

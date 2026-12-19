@@ -1,0 +1,23 @@
+# AGENTS.md
+
+Go CLI, library and composite GitHub Action (`action.yml`) that syncs local `.sieve` files to Proton Mail.
+
+## Commands
+
+- `make build`, `make test`, `go vet ./...`, `gofmt -l .`
+- Tests are offline (`httptest`); never add tests that call the real Proton API.
+- `make sync`, `login` and `list` use a real account. Don't run them unless asked; `sync --dry-run` also rotates the token.
+
+## Layout
+
+- `cmd/proton-filter-cli`: commands and the auth cascade (cache file, then token env vars, then username/password)
+- `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA and token refresh
+- `pkg/credentials`: token file; `pkg/sieve`: file loading; `pkg/syncer`: diff and apply
+
+## Rules
+
+- Sync deletes nothing unless `--delete` is passed, and never when there are no local files.
+- Validate every script before changing anything on the server.
+- Refresh tokens are single-use: save the rotated token immediately, and validate local input before authenticating.
+- Never print passwords or tokens, except for `login --print-secrets`. Never cache them in public repos. Keep `pkg/api` limited to `/mail/v4/filters`.
+- Branches: `feature/*`, `bug/*` or `breaking/*`. Every push to `main` that passes CI publishes a release.

@@ -1,8 +1,8 @@
 name: Auto Release
 
+# Called by ci.yml once every check on main has passed.
 on:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: write
@@ -12,7 +12,7 @@ jobs:
     name: Tag & Release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -35,19 +35,19 @@ jobs:
           echo "$COMMIT_MSG"
 
           # Determine bump type from:
-          #   1. Commit message prefix (e.g. "breaking: ...", "feature: ...", "bug: ...")
+          #   1. Commit message or PR title prefix (e.g. "breaking: ..." or "[breaking] ...")
           #   2. Merge commit branch name (e.g. "from user/breaking/...")
           #   3. Any other branch name in the merge commit
-          if echo "$COMMIT_MSG" | grep -qiE '^breaking:|from [^ ]*/breaking/'; then
+          if echo "$COMMIT_MSG" | grep -qiE '^(breaking:|\[breaking\])|from [^ ]*/breaking/'; then
             BUMP="major"
             MAJOR=$((MAJOR + 1))
             MINOR=0
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^feature:|from [^ ]*/feature/'; then
+          elif echo "$COMMIT_MSG" | grep -qiE '^(feature:|\[feature\])|from [^ ]*/feature/'; then
             BUMP="minor"
             MINOR=$((MINOR + 1))
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^bug:|from [^ ]*/bug/'; then
+          elif echo "$COMMIT_MSG" | grep -qiE '^(bug:|\[bug\])|from [^ ]*/bug/'; then
             BUMP="patch"
             PATCH=$((PATCH + 1))
           else
@@ -72,13 +72,13 @@ jobs:
           git tag -a "$NEW_TAG" -m "Release $NEW_TAG"
           git push origin "$NEW_TAG"
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
           cache: true
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: latest
           args: release --clean

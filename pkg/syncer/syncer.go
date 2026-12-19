@@ -1,7 +1,10 @@
 package syncer
 
 import (
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -15,19 +18,38 @@ const (
 	ActionUpdate Action = "update"
 	ActionDelete Action = "delete"
 	ActionSkip   Action = "skip"
+	// ActionUnmanaged marks a server filter with no local file that was left
+	// alone because Options.Delete is off.
+	ActionUnmanaged Action = "unmanaged"
 )
+
+// ErrNothingToKeep is returned when deleting is on but there are no local
+// filters, which would wipe every filter on the server.
+var ErrNothingToKeep = errors.New("refusing to delete every filter on the server: no local .sieve files found")
+
+// Options controls a Sync call.
+type Options struct {
+	// DryRun plans changes without applying them.
+	DryRun bool
+	// Delete removes server filters that have no local file.
+	Delete bool
+}
 
 // Change records a single filter operation, planned or applied.
 type Change struct {
 	Action Action
 	Name   string
-	// ID is the server-side filter ID; populated for update, delete, and
-	// successfully completed creates.
+	// ID is the server-side filter ID. It is empty for creates that are
+	// planned or failed.
 	ID string
+	// Err is set if applying the change failed.
+	Err error
 }
 
 // Result holds the complete outcome of a Sync call.
 type Result struct {
+	// Changes lists creates, updates and skips by name, followed by deletes
+	// and unmanaged filters by name.
 	Changes []Change
 	Errors  []error
 }
@@ -37,8 +59,9 @@ type Result struct {
 // logic independent of HTTP concerns and easy to mock in tests.
 type FilterClient interface {
 	ListFilters() ([]api.Filter, error)
+	ValidateSieve(sieve string) error
 	CreateFilter(name, sieve string) (*api.Filter, error)
-	UpdateFilter(id, name, sieve string) (*api.Filter, error)
+	UpdateFilter(id, name, sieve string, status int) (*api.Filter, error)
 	DeleteFilter(id string) error
 }
 
@@ -47,11 +70,17 @@ type FilterClient interface {
 // local maps filter name → sieve script content. The filter name is the
 // filename without the ".sieve" extension.
 //
-// When dryRun is true, no mutating API calls are made; Result.Changes still
-// describes exactly what would be applied.
+// Server filters without a local file are deleted only if opts.Delete is set.
 //
-// The server filter list is always fetched, even during dry runs.
-func Sync(local map[string]string, client FilterClient, dryRun bool) (*Result, error) {
+// Every new or changed script is checked by the server before anything is
+// changed, also during dry runs. Sync returns an error, having changed nothing,
+// if a script is invalid or if two server filters share a name. Failures while
+// applying changes are collected in the Result instead.
+func Sync(local map[string]string, client FilterClient, opts Options) (*Result, error) {
+	if opts.Delete && len(local) == 0 {
+		return nil, ErrNothingToKeep
+	}
+
 	remote, err := client.ListFilters()
 	if err != nil {
 		return nil, fmt.Errorf("listing remote filters: %w", err)
@@ -59,65 +88,81 @@ func Sync(local map[string]string, client FilterClient, dryRun bool) (*Result, e
 
 	remoteByName := make(map[string]api.Filter, len(remote))
 	for _, f := range remote {
+		if _, exists := remoteByName[f.Name]; exists {
+			return nil, fmt.Errorf("two server filters are named %q: rename or remove one in Proton Mail", f.Name)
+		}
 		remoteByName[f.Name] = f
 	}
 
-	result := &Result{}
-
-	// Creates and updates.
-	for name, localSieve := range local {
-		if remoteFilter, exists := remoteByName[name]; exists {
-			if strings.TrimSpace(localSieve) == strings.TrimSpace(remoteFilter.Sieve) {
-				result.Changes = append(result.Changes, Change{
-					Action: ActionSkip,
-					Name:   name,
-					ID:     remoteFilter.ID,
-				})
-			} else {
-				if !dryRun {
-					if _, err := client.UpdateFilter(remoteFilter.ID, name, localSieve); err != nil {
-						result.Errors = append(result.Errors, fmt.Errorf("update %q: %w", name, err))
-					}
-				}
-				result.Changes = append(result.Changes, Change{
-					Action: ActionUpdate,
-					Name:   name,
-					ID:     remoteFilter.ID,
-				})
-			}
-		} else {
-			var createdID string
-			if !dryRun {
-				created, err := client.CreateFilter(name, localSieve)
-				if err != nil {
-					result.Errors = append(result.Errors, fmt.Errorf("create %q: %w", name, err))
-				} else {
-					createdID = created.ID
-				}
-			}
-			result.Changes = append(result.Changes, Change{
-				Action: ActionCreate,
-				Name:   name,
-				ID:     createdID,
-			})
-		}
+	changes, err := plan(local, remoteByName, client, opts)
+	if err != nil {
+		return nil, err
 	}
 
-	// Deletes — on server but absent locally.
-	for name, remoteFilter := range remoteByName {
-		if _, exists := local[name]; !exists {
-			if !dryRun {
-				if err := client.DeleteFilter(remoteFilter.ID); err != nil {
-					result.Errors = append(result.Errors, fmt.Errorf("delete %q: %w", name, err))
-				}
-			}
-			result.Changes = append(result.Changes, Change{
-				Action: ActionDelete,
-				Name:   name,
-				ID:     remoteFilter.ID,
-			})
+	result := &Result{Changes: changes}
+	if opts.DryRun {
+		return result, nil
+	}
+	for i := range result.Changes {
+		c := &result.Changes[i]
+		if err := apply(c, local[c.Name], remoteByName[c.Name], client); err != nil {
+			c.Err = err
+			result.Errors = append(result.Errors, fmt.Errorf("%s %q: %w", c.Action, c.Name, err))
 		}
 	}
-
 	return result, nil
+}
+
+// plan works out the changes in a stable order and checks the scripts they need.
+func plan(local map[string]string, remote map[string]api.Filter, client FilterClient, opts Options) ([]Change, error) {
+	var (
+		changes []Change
+		invalid []error
+	)
+	for _, name := range slices.Sorted(maps.Keys(local)) {
+		f, exists := remote[name]
+		if exists && strings.TrimSpace(local[name]) == strings.TrimSpace(f.Sieve) {
+			changes = append(changes, Change{Action: ActionSkip, Name: name, ID: f.ID})
+			continue
+		}
+		if err := client.ValidateSieve(local[name]); err != nil {
+			invalid = append(invalid, fmt.Errorf("check %q: %w", name, err))
+		}
+		action := ActionCreate
+		if exists {
+			action = ActionUpdate
+		}
+		changes = append(changes, Change{Action: action, Name: name, ID: f.ID})
+	}
+	if len(invalid) > 0 {
+		return nil, errors.Join(invalid...)
+	}
+
+	action := ActionUnmanaged
+	if opts.Delete {
+		action = ActionDelete
+	}
+	for _, name := range slices.Sorted(maps.Keys(remote)) {
+		if _, exists := local[name]; !exists {
+			changes = append(changes, Change{Action: action, Name: name, ID: remote[name].ID})
+		}
+	}
+	return changes, nil
+}
+
+func apply(c *Change, script string, remote api.Filter, client FilterClient) error {
+	switch c.Action {
+	case ActionCreate:
+		created, err := client.CreateFilter(c.Name, script)
+		if err != nil {
+			return err
+		}
+		c.ID = created.ID
+	case ActionUpdate:
+		_, err := client.UpdateFilter(c.ID, c.Name, script, remote.Status)
+		return err
+	case ActionDelete:
+		return client.DeleteFilter(c.ID)
+	}
+	return nil
 }
