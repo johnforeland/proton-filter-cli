@@ -29,13 +29,10 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    # Logs in to the test account, so two runs must not overlap.
-    concurrency:
-      group: proton-test-account
-      cancel-in-progress: false
     env:
-      # Secrets are empty for pull requests from forks and Dependabot.
-      HAS_TEST_ACCOUNT: ${{ secrets.PROTON_TEST_USERNAME != '' }}
+      # Set by the pre-push hook (tools/test-session). Empty for forks and
+      # Dependabot, which get no secrets.
+      HAS_TEST_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -58,25 +55,21 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
-      # Runs this checkout's action, which builds the CLI from it, against
-      # the test account (no 2FA).
+      # Runs this checkout's action against the Proton test account (no 2FA)
+      # with the access token the pre-push hook set. No login, so no CAPTCHA.
+      # Pull requests only: after a merge the token has likely expired.
       - name: Sync examples to the test account (dry run)
-        if: env.HAS_TEST_ACCOUNT == 'true'
+        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN == 'true'
         uses: ./
         with:
           dry-run: true
           filters-dir: ./examples
-          proton-username: ${{ secrets.PROTON_TEST_USERNAME }}
-          proton-password: ${{ secrets.PROTON_TEST_PASSWORD }}
+          proton-uid: ${{ secrets.PROTON_TEST_UID }}
+          proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
 
-      - name: Require the test account on main
-        if: env.HAS_TEST_ACCOUNT != 'true'
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            echo "::error::PROTON_TEST_USERNAME is not set, so main can't be checked against Proton."
-            exit 1
-          fi
-          echo "::notice::Skipped the Proton dry run: no test account secrets for this pull request."
+      - name: Note skipped Proton dry run
+        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN != 'true'
+        run: echo "::notice::Skipped the Proton dry run; no test token for this pull request."
 
   release:
     name: Release

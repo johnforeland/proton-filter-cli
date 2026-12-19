@@ -1,12 +1,16 @@
 BINARY     := proton-filter-cli
 FILTERS_DIR ?= ./examples
 
-.PHONY: build install-local test clean login sync sync-dry-run list setup
+.PHONY: build install-local test-session test clean login sync sync-dry-run list setup
 
 ## Configure local git hooks (run once after cloning).
 setup:
 	git config core.hooksPath .githooks
 	@echo "Git hooks installed (.githooks/pre-push)"
+
+## Refresh the Proton test session in .env and set CI's token (also run by pre-push).
+test-session:
+	go run ./tools/test-session
 
 build:
 	go build -o $(BINARY) ./cmd/proton-filter-cli/

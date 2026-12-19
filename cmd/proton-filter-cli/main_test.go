@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,7 +63,7 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 
 	credsPath = filepath.Join(t.TempDir(), "credentials.json")
 	t.Setenv("PROTON_CREDENTIALS_FILE", credsPath)
-	for _, name := range []string{"PROTON_UID", "PROTON_REFRESH_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD"} {
+	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_REFRESH_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD"} {
 		t.Setenv(name, "")
 	}
 	return credsPath
@@ -119,6 +120,55 @@ func TestBuildClient_Cascade(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBuildClient_AccessToken(t *testing.T) {
+	f := &fakeAPI{validRefresh: "cached"}
+	path := setup(t, f)
+	if err := credentials.Save(path, &credentials.Credentials{UID: "uid", RefreshToken: "cached"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROTON_UID", "uid")
+	t.Setenv("PROTON_ACCESS_TOKEN", "access")
+	t.Setenv("PROTON_USERNAME", "user")
+	t.Setenv("PROTON_PASSWORD", "pw")
+
+	client, ok := buildClient()
+	if !ok {
+		t.Fatal("buildClient failed")
+	}
+	if _, err := client.ListFilters(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.refreshes) != 0 || f.logins != 0 {
+		t.Errorf("refreshes = %v, logins = %d; want none", f.refreshes, f.logins)
+	}
+	saved, _ := credentials.Load(path)
+	if saved == nil || saved.RefreshToken != "cached" {
+		t.Errorf("saved credentials changed: %+v", saved)
+	}
+
+	t.Setenv("PROTON_UID", "")
+	if _, ok := buildClient(); ok {
+		t.Error("PROTON_ACCESS_TOKEN without PROTON_UID was accepted")
+	}
+}
+
+func TestBuildClient_AccessTokenRejected(t *testing.T) {
+	setup(t, &fakeAPI{})
+	previous := apiBase
+	apiBase = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"Code":401,"Error":"Invalid access token"}`))
+	})).URL
+	t.Cleanup(func() { apiBase = previous })
+	t.Setenv("PROTON_UID", "uid")
+	t.Setenv("PROTON_ACCESS_TOKEN", "expired")
+
+	client, _ := buildClient()
+	if _, err := client.ListFilters(); !errors.Is(err, errAccessTokenExpired) {
+		t.Errorf("err = %v, want errAccessTokenExpired", err)
 	}
 }
 

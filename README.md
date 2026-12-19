@@ -116,6 +116,7 @@ Proton rotates the refresh token on every use. The CLI always persists rotated t
 |---|---|---|
 | `PROTON_UID` | `sync`, `list` | User ID (paired with `PROTON_REFRESH_TOKEN`) |
 | `PROTON_REFRESH_TOKEN` | `sync`, `list` | Refresh token (paired with `PROTON_UID`) |
+| `PROTON_ACCESS_TOKEN` | `sync`, `list` | Short-lived access token (paired with `PROTON_UID`), used as is and never refreshed or saved. Takes priority over every other source |
 | `PROTON_USERNAME` | `login`, `sync`, `list` | Proton account username (prompted by `login` if unset) |
 | `PROTON_PASSWORD` | `login`, `sync`, `list` | Proton account password (prompted by `login` if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Override the credentials file path |
@@ -234,6 +235,7 @@ Each run saves the rotated token in the Actions cache for the next one. GitHub r
 | `cache-credentials` | `false` | Keep the rotated token in the Actions cache. Refused in public repositories |
 | `proton-uid` | | Proton UID (paired with `proton-refresh-token`) |
 | `proton-refresh-token` | | Proton refresh token (needs `cache-credentials`) |
+| `proton-access-token` | | Short-lived access token (paired with `proton-uid`); never refreshed or cached. For CI tests |
 | `proton-username` | | Proton username (not for accounts with 2FA) |
 | `proton-password` | | Proton password (not for accounts with 2FA) |
 
@@ -322,6 +324,15 @@ After cloning, run once to install local git hooks:
 ```bash
 make setup
 ```
+
+The `pre-push` hook also gives CI a token for a Proton test account (no 2FA), so pull requests can dry-run `./examples` against it. Put its login in a gitignored `.env`:
+
+```bash
+PROTON_TEST_USERNAME=...
+PROTON_TEST_PASSWORD=...
+```
+
+On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI dry-runs the action on the pull request with that token, so GitHub's runners never log in, which is where Proton asks for a CAPTCHA. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
 
 ### Branch naming
 

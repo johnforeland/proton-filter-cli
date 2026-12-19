@@ -28,6 +28,9 @@ inputs:
   proton-uid:
     description: "Proton UID from 'proton-filter-cli login --print-secrets' (needs cache-credentials)"
     required: false
+  proton-access-token:
+    description: "Short-lived Proton access token, used with proton-uid. Nothing is refreshed or cached; for CI tests"
+    required: false
   proton-refresh-token:
     description: "Proton refresh token from 'proton-filter-cli login --print-secrets' (needs cache-credentials)"
     required: false
@@ -93,6 +96,7 @@ runs:
       shell: bash
       env:
         PROTON_UID: ${{ inputs.proton-uid }}
+        PROTON_ACCESS_TOKEN: ${{ inputs.proton-access-token }}
         PROTON_REFRESH_TOKEN: ${{ inputs.proton-refresh-token }}
         PROTON_USERNAME: ${{ inputs.proton-username }}
         PROTON_PASSWORD: ${{ inputs.proton-password }}
@@ -105,7 +109,7 @@ runs:
         set -euo pipefail
 
         # ── mask every sensitive value so GitHub never prints them ──
-        for v in "$PROTON_UID" "$PROTON_REFRESH_TOKEN" "$PROTON_USERNAME" "$PROTON_PASSWORD"; do
+        for v in "$PROTON_UID" "$PROTON_ACCESS_TOKEN" "$PROTON_REFRESH_TOKEN" "$PROTON_USERNAME" "$PROTON_PASSWORD"; do
           if [ -n "$v" ]; then echo "::add-mask::$v"; fi
         done
         # Also mask any token that may already sit in the cached credentials file

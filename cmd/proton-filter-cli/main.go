@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -67,6 +68,9 @@ Environment variables:
 
   For sync / list (cascade — each source is tried in order; failures
   fall through to the next):
+    0. PROTON_UID + PROTON_ACCESS_TOKEN   — a short-lived access token,
+                                            used as is: no refresh, nothing
+                                            saved. Used alone when set
     1. Credentials cache file             — written by 'login' or by any
                                             successful auth; auto-updated
                                             on every token refresh
@@ -268,6 +272,8 @@ func runList() int {
 // Authentication is attempted as a cascade — each source is tried in order,
 // and failures at one level fall through to the next:
 //
+//  0. PROTON_UID + PROTON_ACCESS_TOKEN env vars, used as is. Nothing is
+//     refreshed or saved, and no other source is tried.
 //  1. Credentials cache file (written by previous runs or by 'login').
 //  2. PROTON_UID + PROTON_REFRESH_TOKEN env vars.
 //  3. PROTON_USERNAME + PROTON_PASSWORD env vars (SRP login).
@@ -278,6 +284,15 @@ func runList() int {
 // Sensitive values are never written to stdout or stderr.
 func buildClient() (*api.Client, bool) {
 	envUID := os.Getenv("PROTON_UID")
+	if envAccess := os.Getenv("PROTON_ACCESS_TOKEN"); envAccess != "" {
+		if envUID == "" {
+			fmt.Fprintln(os.Stderr, "error: PROTON_ACCESS_TOKEN needs PROTON_UID")
+			return nil, false
+		}
+		return api.New(apiBase, envUID, envAccess, func() (string, error) {
+			return "", errAccessTokenExpired
+		}), true
+	}
 	envRefresh := os.Getenv("PROTON_REFRESH_TOKEN")
 	username := os.Getenv("PROTON_USERNAME")
 	password := os.Getenv("PROTON_PASSWORD")
@@ -385,6 +400,10 @@ Supply credentials using one of these methods:
 	})
 	return client, true
 }
+
+// errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,
+// which has no refresh token to renew it.
+var errAccessTokenExpired = errors.New("PROTON_ACCESS_TOKEN was rejected (expired or revoked); get a new one")
 
 // credentialsPath returns the configured credentials file path, honoring the
 // PROTON_CREDENTIALS_FILE override.
