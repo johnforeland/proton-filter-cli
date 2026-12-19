@@ -5,7 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"text/tabwriter"
 
 	"golang.org/x/term"
@@ -33,6 +37,8 @@ func main() {
 		os.Exit(runSync(os.Args[2:]))
 	case "list":
 		os.Exit(runList(os.Args[2:]))
+	case "check":
+		os.Exit(runCheck(os.Args[2:]))
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -49,6 +55,7 @@ Usage:
   proton-filter-cli login [flags]         Log in and save the session
   proton-filter-cli sync [flags]          Sync local filters to Proton Mail
   proton-filter-cli list [flags]          Print current server-side filters
+  proton-filter-cli check [flags]         Check .sieve files offline, without logging in
 
 Flags for every command:
   --profile <name>            Session to use (default: default). Each profile
@@ -61,6 +68,14 @@ Sync flags:
   --delete              Delete server filters that have no local file
   --dry-run             Show planned changes without applying them
   --filters-dir <path>  Directory containing .sieve files (default: ./filters)
+  --skip-local-check    Skip the offline check, if it rejects a script that
+                        Proton accepts. Proton still checks every script
+
+Check flags:
+  --filters-dir <path>  Directory containing .sieve files (default: ./filters)
+
+'check' never logs in or uses the network. It accepts --profile like every
+command, but doesn't use it.
 
 'login' prompts for username, password and, if the account uses one, a
 two-factor code; set PROTON_USERNAME and PROTON_PASSWORD to skip the first
@@ -198,6 +213,7 @@ func runSync(args []string) int {
 	dryRun := fs.Bool("dry-run", false, "print planned changes without applying them")
 	del := fs.Bool("delete", false, "delete server filters that have no local file")
 	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
+	skipCheck := fs.Bool("skip-local-check", false, "skip the offline check; Proton still checks every script")
 	if err := common.parse(fs, args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
@@ -214,6 +230,12 @@ func runSync(args []string) int {
 
 	if *del && len(local) == 0 {
 		fmt.Fprintf(os.Stderr, "error: %v in %q\n", syncer.ErrNothingToKeep, *filtersDir)
+		return 1
+	}
+
+	// Check offline first, then Proton checks again before anything changes.
+	if !*skipCheck && !checkScripts(*filtersDir, local) {
+		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that this check rejects, pass --skip-local-check.")
 		return 1
 	}
 
@@ -243,6 +265,57 @@ func runSync(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// ---- check ----
+
+func runCheck(args []string) int {
+	fs, common := newFlagSet("check")
+	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
+	if err := common.parse(fs, args); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	local, err := sieve.LoadDir(*filtersDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: loading filters from %q: %v\n", *filtersDir, err)
+		return 1
+	}
+	if len(local) == 0 {
+		fmt.Fprintf(os.Stderr, "error: no .sieve files in %q\n", *filtersDir)
+		return 1
+	}
+	if !checkScripts(*filtersDir, local) {
+		return 1
+	}
+	fmt.Printf("%d %s OK\n", len(local), plural(len(local), "filter", "filters"))
+	return 0
+}
+
+// checkScripts checks every script offline, in name order, and prints each
+// problem as file:line:col. It reports whether all of them passed.
+func checkScripts(dir string, local map[string]string) bool {
+	ok := true
+	for _, name := range slices.Sorted(maps.Keys(local)) {
+		file := filepath.Join(dir, name+".sieve")
+		result := sieve.Check(file, local[name])
+		for _, p := range result.Problems {
+			fmt.Fprintf(os.Stderr, "%s\n", p)
+			ok = false
+		}
+		if len(result.Partial) > 0 {
+			fmt.Fprintf(os.Stderr, "%s: note: uses %s, which this check can't run; only syntax and extensions were checked\n",
+				file, strings.Join(result.Partial, ", "))
+		}
+	}
+	return ok
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // ---- list ----

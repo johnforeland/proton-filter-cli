@@ -13,7 +13,7 @@ On every sync the tool:
    - File exists in both with different content → **update**
    - File exists in both with identical content → **skip** (no API call)
 
-Before changing anything, it asks Proton to check every new or changed script, and stops if one is invalid. Disabled filters stay disabled when their script changes.
+Before logging in, it checks every script offline (see [Check filters offline](#4-check-filters-offline)). Before changing anything, it asks Proton to check every new or changed script too, and stops if one is invalid. Disabled filters stay disabled when their script changes.
 
 > Renaming a file creates a new filter. The old one stays until you sync with `--delete`.
 
@@ -75,9 +75,28 @@ proton-filter-cli sync --delete --filters-dir ./filters
 proton-filter-cli list
 ```
 
+### 4. Check filters offline
+
+```bash
+proton-filter-cli check --filters-dir ./filters
+```
+
+```
+filters/bills.sieve:3:3: missing require "fileinto"
+filters/spam.sieve:1:9: extension "envelope" is not supported by Proton Mail
+```
+
+`check` needs no login and sends nothing over the network. For each file it:
+
+1. Parses it, and reports errors as `file:line:col`.
+2. Allows only the extensions Proton Mail supports, and rejects any other `require`, including ones that are standard Sieve but not supported by Proton, such as `envelope`, `body`, `copy` or `reject`.
+3. Loads it in [go-sieve](https://github.com/foxcpp/go-sieve)'s interpreter, which catches unknown commands, wrong arguments and missing `require`s. Scripts that use `spamtest` skip this step, since go-sieve doesn't support it, and get a note saying so.
+
+It exits non-zero if any file fails. `sync`, dry runs included, runs the same check before it logs in, so a broken script never uses up a token. go-sieve accepts some invalid scripts, so Proton's own check still runs before anything changes. If the offline check ever rejects a script that Proton accepts, `sync --skip-local-check` skips it.
+
 ### Profiles
 
-Every command takes `--profile <name>`. Without it, the profile is `default`. Each profile is its own keyring entry, so a second account, such as one for testing, can never be mixed up with your real one:
+Every command takes `--profile <name>`, `check` included, though it doesn't use it. Without it, the profile is `default`. Each profile is its own keyring entry, so a second account, such as one for testing, can never be mixed up with your real one:
 
 ```bash
 proton-filter-cli login --profile test
@@ -171,12 +190,12 @@ func main() {
 | `pkg/api` | HTTP client scoped to `/mail/v4/filters` — list, create, update, delete, validate |
 | `pkg/auth` | SRP login, two-factor codes and token refresh |
 | `pkg/credentials` | Session storage per profile: system keyring, or a JSON file |
-| `pkg/sieve` | Load `.sieve` files from a directory |
+| `pkg/sieve` | Load `.sieve` files from a directory, and check them offline |
 | `pkg/syncer` | Reconciliation engine — diffs local vs remote and applies changes |
 
 ## Sieve support
 
-Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, and `spamtest`.
+Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, and `spamtest`. `check` and `sync` reject any other `require`.
 
 See [examples/example.sieve](examples/example.sieve) for a sample filter.
 
