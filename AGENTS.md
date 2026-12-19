@@ -5,6 +5,7 @@ Go CLI, library and composite GitHub Action (`action.yml`) that syncs local `.si
 ## Commands
 
 - `make build`, `make test`, `go vet ./...`, `gofmt -l .`
+- `make install-local` installs this checkout as `proton-filter-local`, for testing next to a released `proton-filter-cli`.
 - Tests are offline (`httptest`); never add tests that call the real Proton API.
 - `make sync`, `login` and `list` use a real account. Don't run them unless asked; `sync --dry-run` also rotates the token.
 
