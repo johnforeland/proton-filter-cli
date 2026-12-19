@@ -8,7 +8,7 @@ setup:
 	git config core.hooksPath .githooks
 	@echo "Git hooks installed (.githooks/pre-push)"
 
-## Refresh the test profile's session and set CI's token (also run by pre-push).
+## Refresh the test profile's session and set CI's token.
 test-session:
 	go run ./tools/test-session
 
