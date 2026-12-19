@@ -6,7 +6,7 @@ Go CLI, library and composite GitHub Action (`action.yml`) that syncs local `.si
 
 - `make build`, `make test`, `go vet ./...`, `gofmt -l .`
 - `make install-local` installs this checkout as `proton-filter-local`, for testing next to a released `proton-filter-cli`.
-- Tests are offline (`httptest`); never add tests that call the real Proton API.
+- Tests are offline (`httptest`). The one exception is `pkg/syncer/live_test.go` (build tag `live`), which CI runs on pull requests against the test account; it only touches filters named `ci-<run>-*`.
 - `make test-session` (also run by the pre-push hook) refreshes the test session in `.env` and sets CI's `PROTON_TEST_*` secrets. Don't run it unless asked; never read or print `.env`.
 - `make sync`, `login` and `list` use a real account. Don't run them unless asked; `sync --dry-run` also rotates the token.
 

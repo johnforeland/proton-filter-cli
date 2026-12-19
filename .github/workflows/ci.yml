@@ -67,6 +67,15 @@ jobs:
           proton-uid: ${{ secrets.PROTON_TEST_UID }}
           proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
 
+      # Creates, updates and deletes a filter named for this run, and leaves
+      # every other filter on the test account alone.
+      - name: Create, update and delete a filter on the test account
+        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN == 'true'
+        env:
+          PROTON_UID: ${{ secrets.PROTON_TEST_UID }}
+          PROTON_ACCESS_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
+        run: go test -tags live -run Live -count=1 -v ./pkg/syncer/
+
       - name: Note skipped Proton dry run
         if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN != 'true'
         run: echo "::notice::Skipped the Proton dry run; no test token for this pull request."
