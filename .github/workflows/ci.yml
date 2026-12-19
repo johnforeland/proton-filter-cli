@@ -88,19 +88,6 @@ jobs:
           go-version: "1.26"
           cache: true
 
-      # This checkout's action, with the access token the pre-push hook set
-      # (tools/test-session). It logs in only if that token has expired,
-      # which is when Proton may ask for a CAPTCHA.
-      - name: Sync examples with the action (dry run)
-        uses: ./
-        with:
-          dry-run: true
-          filters-dir: ./examples
-          proton-uid: ${{ secrets.PROTON_TEST_UID }}
-          proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
-          proton-username: ${{ secrets.PROTON_TEST_USERNAME }}
-          proton-password: ${{ secrets.PROTON_TEST_PASSWORD }}
-
       # cmd/proton-filter-cli/live_test.go: dry runs of every kind send no
       # write and change nothing; then a real create, update and delete.
       # Empties the test account (the free plan allows one active filter).

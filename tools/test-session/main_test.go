@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
 // fakeProton accepts the refresh token "good" and rotates it to "next". Any
@@ -59,10 +63,36 @@ func writeFile(t *testing.T, content string) string {
 	return path
 }
 
+// useStore gives run an in-memory store holding the given test session, with
+// a real session in the default profile that must never be touched.
+func useStore(t *testing.T, testRefresh string) credentials.Store {
+	t.Helper()
+	keyring.MockInit()
+	mem := credentials.Keyring{}
+	if err := mem.Save("default", &credentials.Credentials{UID: "real", RefreshToken: "real"}); err != nil {
+		t.Fatal(err)
+	}
+	if testRefresh != "" {
+		if err := mem.Save(profile, &credentials.Credentials{UID: "uid", RefreshToken: testRefresh}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previous := store
+	store = mem
+	t.Cleanup(func() {
+		store = previous
+		if c, _ := mem.Load("default"); c == nil || c.RefreshToken != "real" {
+			t.Errorf("the default profile changed: %+v", c)
+		}
+	})
+	return mem
+}
+
 func TestRun_RefreshesSavedSession(t *testing.T) {
 	logins := fakeProton(t)
 	secrets := captureSecrets(t)
-	path := writeFile(t, "# test account\nPROTON_TEST_USERNAME=user\nPROTON_TEST_PASSWORD='p=w'\nPROTON_TEST_UID=uid\nPROTON_TEST_REFRESH_TOKEN=good\nOTHER=1\n")
+	mem := useStore(t, "good")
+	path := writeFile(t, "# test account\nPROTON_TEST_USERNAME=user\nPROTON_TEST_PASSWORD='p=w'\n")
 
 	if err := run(path); err != nil {
 		t.Fatal(err)
@@ -73,48 +103,36 @@ func TestRun_RefreshesSavedSession(t *testing.T) {
 	if secrets[secretUID] != "uid" || secrets[secretAccess] != "access" {
 		t.Errorf("secrets = %v", secrets)
 	}
-	data, _ := os.ReadFile(path)
-	want := "# test account\nPROTON_TEST_USERNAME=user\nPROTON_TEST_PASSWORD='p=w'\nPROTON_TEST_UID=uid\nPROTON_TEST_REFRESH_TOKEN=next\nOTHER=1\n"
-	if string(data) != want {
-		t.Errorf(".env =\n%s\nwant\n%s", data, want)
-	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf(".env mode = %v, want 0600", info.Mode().Perm())
+	if c, _ := mem.Load(profile); c == nil || c.RefreshToken != "next" {
+		t.Errorf("test profile = %+v, want the rotated token", c)
 	}
 }
 
 func TestRun_LogsInWhenSessionFails(t *testing.T) {
-	logins := fakeProton(t)
-	secrets := captureSecrets(t)
-	path := writeFile(t, "PROTON_TEST_USERNAME=user\nPROTON_TEST_PASSWORD=pw\nPROTON_TEST_UID=uid\nPROTON_TEST_REFRESH_TOKEN=spent\n")
+	for _, saved := range []string{"spent", ""} {
+		logins := fakeProton(t)
+		secrets := captureSecrets(t)
+		useStore(t, saved)
+		path := writeFile(t, "PROTON_TEST_USERNAME=user\nPROTON_TEST_PASSWORD=pw\n")
 
-	err := run(path)
-	if err == nil || !strings.Contains(err.Error(), "login") {
-		t.Fatalf("err = %v, want a login error", err)
-	}
-	if *logins != 1 {
-		t.Errorf("logged in %d times, want 1", *logins)
-	}
-	if len(secrets) != 0 {
-		t.Errorf("secrets set after a failed login: %v", secrets)
+		err := run(path)
+		if err == nil || !strings.Contains(err.Error(), "login") {
+			t.Fatalf("saved=%q: err = %v, want a login error", saved, err)
+		}
+		if *logins != 1 {
+			t.Errorf("saved=%q: logged in %d times, want 1", saved, *logins)
+		}
+		if len(secrets) != 0 {
+			t.Errorf("saved=%q: secrets set after a failed login: %v", saved, secrets)
+		}
 	}
 }
 
 func TestRun_NeedsLoginDetails(t *testing.T) {
 	fakeProton(t)
 	captureSecrets(t)
+	useStore(t, "")
 	if err := run(writeFile(t, "")); err == nil || !strings.Contains(err.Error(), keyUsername) {
 		t.Fatalf("err = %v, want it to name %s", err, keyUsername)
-	}
-}
-
-func TestWriteEnv_AddsMissingKeys(t *testing.T) {
-	path := writeFile(t, "PROTON_TEST_USERNAME=user")
-	if err := writeEnv(path, map[string]string{keyUID: "u", keyRefresh: "r"}); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(path)
-	if want := "PROTON_TEST_USERNAME=user\nPROTON_TEST_UID=u\nPROTON_TEST_REFRESH_TOKEN=r\n"; string(data) != want {
-		t.Errorf(".env = %q, want %q", data, want)
 	}
 }

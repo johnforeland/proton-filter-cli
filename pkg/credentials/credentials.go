@@ -1,5 +1,10 @@
-// Package credentials handles persistence of Proton session tokens to a local
-// file, so that rotated refresh tokens survive across CLI invocations.
+// Package credentials stores Proton sessions per named profile, so rotated
+// refresh tokens survive across CLI invocations and two accounts can never be
+// mixed up.
+//
+// The default store is the operating system's credential store (macOS
+// Keychain, Linux Secret Service, Windows Credential Manager). A JSON file is
+// used only when asked for explicitly.
 package credentials
 
 import (
@@ -9,7 +14,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+
+	"github.com/zalando/go-keyring"
 )
+
+// DefaultProfile is used when no profile is given.
+const DefaultProfile = "default"
+
+// keyringService is the service name of every keyring entry; the profile is
+// the account name.
+const keyringService = "proton-filter-cli"
 
 // Credentials holds a Proton session.
 type Credentials struct {
@@ -17,74 +32,180 @@ type Credentials struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-// DefaultPath returns the default credentials file location:
-//
-//	$XDG_CONFIG_HOME/proton-filter-cli/credentials.json, or
-//	$HOME/.config/proton-filter-cli/credentials.json as a fallback.
-func DefaultPath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("locate config dir: %w", err)
-	}
-	return filepath.Join(dir, "proton-filter-cli", "credentials.json"), nil
+func (c *Credentials) valid() bool {
+	return c != nil && c.UID != "" && c.RefreshToken != ""
 }
 
-// Load reads credentials from path. Returns (nil, nil) if the file does not
-// exist, so callers can fall back to other auth sources without error handling.
-func Load(path string) (*Credentials, error) {
-	data, err := os.ReadFile(path)
+// Store keeps one session per profile.
+type Store interface {
+	// Load returns the profile's session, or (nil, nil) if it has none.
+	Load(profile string) (*Credentials, error)
+	// Save replaces the profile's session.
+	Save(profile string, c *Credentials) error
+	// Describe says where a profile's session is kept, for messages.
+	Describe(profile string) string
+}
+
+var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// CheckProfile rejects profile names that are empty or unusual.
+func CheckProfile(profile string) error {
+	if !profileName.MatchString(profile) {
+		return fmt.Errorf("invalid profile %q: use lowercase letters, digits, '-' and '_'", profile)
+	}
+	return nil
+}
+
+// ---- keyring ----
+
+// Keyring stores sessions in the operating system's credential store.
+type Keyring struct{}
+
+func (Keyring) Load(profile string) (*Credentials, error) {
+	if err := CheckProfile(profile); err != nil {
+		return nil, err
+	}
+	data, err := keyring.Get(keyringService, profile)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read credentials: %w", err)
+		return nil, keyringError("read", err)
 	}
 	var c Credentials
-	if err := json.Unmarshal(data, &c); err != nil {
-		return nil, fmt.Errorf("parse credentials: %w", err)
-	}
-	if c.UID == "" || c.RefreshToken == "" {
-		return nil, fmt.Errorf("credentials file %q is missing uid or refresh_token", path)
+	if err := json.Unmarshal([]byte(data), &c); err != nil || !c.valid() {
+		return nil, fmt.Errorf("the keyring entry for profile %q is damaged; run 'login --profile %s' again", profile, profile)
 	}
 	return &c, nil
 }
 
-// Save writes credentials to path with 0600 permissions, creating parent
-// directories as needed. The write is atomic (write to temp + rename).
-func Save(path string, c *Credentials) error {
-	if c == nil || c.UID == "" || c.RefreshToken == "" {
-		return fmt.Errorf("refusing to save empty credentials")
+func (Keyring) Save(profile string, c *Credentials) error {
+	if err := CheckProfile(profile); err != nil {
+		return err
 	}
-	dir := filepath.Dir(path)
+	if !c.valid() {
+		return errors.New("refusing to save empty credentials")
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if err := keyring.Set(keyringService, profile, string(data)); err != nil {
+		return keyringError("write", err)
+	}
+	return nil
+}
+
+func (Keyring) Describe(profile string) string {
+	return fmt.Sprintf("the system keyring (service %q, account %q)", keyringService, profile)
+}
+
+func keyringError(op string, err error) error {
+	return fmt.Errorf("%s the system keyring: %w (without one, use --credentials-file)", op, err)
+}
+
+// ---- file ----
+
+// File stores sessions in a JSON file, one entry per profile, with 0600
+// permissions. It is used only when asked for.
+type File struct {
+	Path string
+}
+
+type fileContents struct {
+	Profiles map[string]*Credentials `json:"profiles"`
+}
+
+func (f File) read() (*fileContents, error) {
+	data, err := os.ReadFile(f.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &fileContents{Profiles: map[string]*Credentials{}}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read credentials: %w", err)
+	}
+	// Refuse any other shape, so a save never overwrites a file this tool
+	// didn't write.
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("parse credentials file %q: %w", f.Path, err)
+	}
+	if _, ok := top["profiles"]; !ok || len(top) != 1 {
+		return nil, fmt.Errorf("credentials file %q is not a proton-filter-cli credentials file; choose another path", f.Path)
+	}
+	var contents fileContents
+	if err := json.Unmarshal(data, &contents); err != nil {
+		return nil, fmt.Errorf("parse credentials file %q: %w", f.Path, err)
+	}
+	if contents.Profiles == nil {
+		contents.Profiles = map[string]*Credentials{}
+	}
+	return &contents, nil
+}
+
+func (f File) Load(profile string) (*Credentials, error) {
+	if err := CheckProfile(profile); err != nil {
+		return nil, err
+	}
+	contents, err := f.read()
+	if err != nil {
+		return nil, err
+	}
+	c, ok := contents.Profiles[profile]
+	if !ok {
+		return nil, nil
+	}
+	if !c.valid() {
+		return nil, fmt.Errorf("credentials file %q: profile %q is missing uid or refresh_token", f.Path, profile)
+	}
+	return c, nil
+}
+
+// Save writes the file atomically (temp file and rename), keeping the other
+// profiles in it.
+func (f File) Save(profile string, c *Credentials) error {
+	if err := CheckProfile(profile); err != nil {
+		return err
+	}
+	if !c.valid() {
+		return errors.New("refusing to save empty credentials")
+	}
+	contents, err := f.read()
+	if err != nil {
+		return err
+	}
+	contents.Profiles[profile] = c
+	data, err := json.MarshalIndent(contents, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	dir := filepath.Dir(f.Path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create credentials dir: %w", err)
-	}
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode credentials: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, "credentials-*.json.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp credentials file: %w", err)
 	}
-	tmpPath := tmp.Name()
+	defer os.Remove(tmp.Name())
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("chmod temp credentials file: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("write temp credentials file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close temp credentials file: %w", err)
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := os.Rename(tmp.Name(), f.Path); err != nil {
 		return fmt.Errorf("rename credentials file: %w", err)
 	}
 	return nil
+}
+
+func (f File) Describe(profile string) string {
+	return fmt.Sprintf("%s (profile %q)", f.Path, profile)
 }

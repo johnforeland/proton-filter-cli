@@ -1,31 +1,34 @@
 // Command test-session gives CI a fresh access token for the Proton test
 // account. The pre-push hook runs it; it is not part of the release.
 //
-// It reads .env, refreshes the saved session (or logs in with the test
-// password when that fails), saves the rotated refresh token back to .env,
-// and stores the UID and the short-lived access token as GitHub secrets with
-// 'gh secret set'. The refresh token never leaves this machine, and no token
-// is printed.
+// It refreshes the session saved in the 'test' profile of the system keyring
+// (or logs in with the test login from .env when that fails), saves the
+// rotated refresh token back to that profile, and stores the UID and the
+// short-lived access token as GitHub secrets with 'gh secret set'. It never
+// touches the default profile. The refresh token never leaves this machine,
+// and no token is printed.
+//
+// .env holds only PROTON_TEST_USERNAME and PROTON_TEST_PASSWORD.
 package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
 const (
 	keyUsername = "PROTON_TEST_USERNAME"
 	keyPassword = "PROTON_TEST_PASSWORD"
-	keyUID      = "PROTON_TEST_UID"
-	keyRefresh  = "PROTON_TEST_REFRESH_TOKEN"
+
+	// profile is the keyring profile of the test account's session.
+	profile = "test"
 
 	secretUID    = "PROTON_TEST_UID"
 	secretAccess = "PROTON_TEST_ACCESS_TOKEN"
@@ -33,9 +36,10 @@ const (
 
 // Variables so tests can replace them.
 var (
-	apiBase   = api.DefaultAPIBase
-	setSecret = ghSecretSet
-	verify    = waitForCAPTCHA
+	apiBase                     = api.DefaultAPIBase
+	setSecret                   = ghSecretSet
+	verify                      = waitForCAPTCHA
+	store     credentials.Store = credentials.Keyring{}
 )
 
 func main() {
@@ -55,13 +59,17 @@ func run(envPath string) error {
 		return err
 	}
 
-	uid, access, refresh, err := session(env)
+	saved, err := store.Load(profile)
+	if err != nil {
+		return err
+	}
+	uid, access, refresh, err := session(env, saved)
 	if err != nil {
 		return err
 	}
 	// The old refresh token is spent: save the new one before anything else.
-	if err := writeEnv(envPath, map[string]string{keyUID: uid, keyRefresh: refresh}); err != nil {
-		return fmt.Errorf("saving the new session to %s: %w", envPath, err)
+	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: refresh}); err != nil {
+		return fmt.Errorf("saving the new session to %s: %w", store.Describe(profile), err)
 	}
 
 	if err := setSecret(secretUID, uid); err != nil {
@@ -76,11 +84,11 @@ func run(envPath string) error {
 
 // session refreshes the saved session, or logs in when there is none or it
 // no longer works.
-func session(env map[string]string) (uid, access, refresh string, err error) {
-	if uid, refresh = env[keyUID], env[keyRefresh]; uid != "" && refresh != "" {
-		access, newRefresh, err := auth.RefreshTokens(apiBase, uid, refresh)
+func session(env map[string]string, saved *credentials.Credentials) (uid, access, refresh string, err error) {
+	if saved != nil {
+		access, newRefresh, err := auth.RefreshTokens(apiBase, saved.UID, saved.RefreshToken)
 		if err == nil {
-			return uid, access, newRefresh, nil
+			return saved.UID, access, newRefresh, nil
 		}
 		fmt.Fprintf(os.Stderr, "test-session: saved session failed (%v), logging in\n", err)
 	}
@@ -150,49 +158,4 @@ func parseLine(line string) (key, value string, ok bool) {
 		value = value[1 : len(value)-1]
 	}
 	return key, value, ok && key != ""
-}
-
-// writeEnv sets keys in the file, keeping every other line, and replaces it
-// in one step with owner-only permissions.
-func writeEnv(path string, set map[string]string) error {
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	if len(data) == 0 {
-		lines = nil
-	}
-	done := map[string]bool{}
-	for i, line := range lines {
-		if key, _, ok := parseLine(line); ok {
-			if value, found := set[key]; found {
-				lines[i] = key + "=" + value
-				done[key] = true
-			}
-		}
-	}
-	for _, key := range []string{keyUID, keyRefresh} {
-		if value, found := set[key]; found && !done[key] {
-			lines = append(lines, key+"="+value)
-		}
-	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".env.tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.WriteString(strings.Join(lines, "\n") + "\n"); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

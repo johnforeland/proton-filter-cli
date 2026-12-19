@@ -3,65 +3,138 @@ package credentials
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
-func TestSaveAndLoad(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "nested")
-	path := filepath.Join(dir, "credentials.json")
-	for _, token := range []string{"first", "rotated"} {
-		want := Credentials{UID: "uid", RefreshToken: token}
-		if err := Save(path, &want); err != nil {
-			t.Fatal(err)
-		}
-		got, err := Load(path)
+// stores returns each store, backed by an in-memory keyring or a temp file.
+func stores(t *testing.T) map[string]Store {
+	t.Helper()
+	keyring.MockInit()
+	return map[string]Store{
+		"keyring": Keyring{},
+		"file":    File{Path: filepath.Join(t.TempDir(), "nested", "credentials.json")},
+	}
+}
+
+func TestStore_SaveLoadPerProfile(t *testing.T) {
+	for name, store := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			if got, err := store.Load("default"); got != nil || err != nil {
+				t.Fatalf("empty store: %+v, %v", got, err)
+			}
+			for _, token := range []string{"first", "rotated"} {
+				if err := store.Save("default", &Credentials{UID: "real", RefreshToken: token}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.Save("test", &Credentials{UID: "test", RefreshToken: "t"}); err != nil {
+				t.Fatal(err)
+			}
+
+			for profile, want := range map[string]Credentials{
+				"default": {UID: "real", RefreshToken: "rotated"},
+				"test":    {UID: "test", RefreshToken: "t"},
+			} {
+				got, err := store.Load(profile)
+				if err != nil || got == nil || *got != want {
+					t.Errorf("Load(%q) = %+v, %v; want %+v", profile, got, err, want)
+				}
+			}
+			if got, err := store.Load("other"); got != nil || err != nil {
+				t.Errorf("Load(other) = %+v, %v; want nothing", got, err)
+			}
+		})
+	}
+}
+
+func TestStore_Refuses(t *testing.T) {
+	for name, store := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			if err := store.Save("default", &Credentials{UID: "uid"}); err == nil {
+				t.Error("saved credentials without a refresh token")
+			}
+			for _, profile := range []string{"", "Default", "../x", "a b", strings.Repeat("a", 65)} {
+				if err := store.Save(profile, &Credentials{UID: "u", RefreshToken: "r"}); err == nil {
+					t.Errorf("saved under profile %q", profile)
+				}
+				if _, err := store.Load(profile); err == nil {
+					t.Errorf("loaded profile %q", profile)
+				}
+			}
+		})
+	}
+}
+
+func TestKeyring_DamagedEntry(t *testing.T) {
+	keyring.MockInit()
+	if err := keyring.Set(keyringService, "default", "not json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Keyring{}).Load("default"); err == nil || !strings.Contains(err.Error(), "login --profile default") {
+		t.Errorf("err = %v, want advice to log in again", err)
+	}
+}
+
+func TestFile_Permissions(t *testing.T) {
+	f := File{Path: filepath.Join(t.TempDir(), "dir", "credentials.json")}
+	if err := f.Save("default", &Credentials{UID: "u", RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{f.Path: 0o600, filepath.Dir(f.Path): 0o700} {
+		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if *got != want {
-			t.Errorf("loaded %+v, want %+v", *got, want)
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %o, want %o", path, info.Mode().Perm(), want)
 		}
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %o, want 600", info.Mode().Perm())
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 {
-		t.Errorf("temporary files left behind: %v", entries)
+	leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(f.Path), "*.tmp"))
+	if len(leftovers) != 0 {
+		t.Errorf("temp files left behind: %v", leftovers)
 	}
 }
 
-func TestLoad_MissingFileIsNotAnError(t *testing.T) {
-	c, err := Load(filepath.Join(t.TempDir(), "none.json"))
-	if c != nil || err != nil {
-		t.Errorf("Load = %v, %v; want nil, nil", c, err)
+func TestFile_Damaged(t *testing.T) {
+	f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
+	if err := os.WriteFile(f.Path, []byte(`{"profiles":{"default":{"uid":"u"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Load("default"); err == nil {
+		t.Error("loaded a profile without a refresh token")
+	}
+	if err := os.WriteFile(f.Path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Load("default"); err == nil {
+		t.Error("loaded a broken file")
 	}
 }
 
-func TestLoad_Invalid(t *testing.T) {
-	for _, content := range []string{"", "not json", `{"uid":"u"}`, `{"refresh_token":"r"}`} {
-		path := filepath.Join(t.TempDir(), "credentials.json")
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+// A file of any other shape is refused rather than read as empty, so saving
+// can't overwrite it.
+func TestFile_RefusesOtherFormats(t *testing.T) {
+	for _, content := range []string{
+		`{"token":"x"}`,
+		`{}`,
+		`{"profiles":{},"uid":"u"}`,
+		`[]`,
+	} {
+		f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
+		if err := os.WriteFile(f.Path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(path); err == nil {
-			t.Errorf("Load accepted %q", content)
+		if _, err := f.Load("default"); err == nil {
+			t.Errorf("%s: Load accepted it", content)
 		}
-	}
-}
-
-func TestSave_RefusesEmpty(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "credentials.json")
-	for _, c := range []*Credentials{nil, {}, {UID: "u"}, {RefreshToken: "r"}} {
-		if err := Save(path, c); err == nil {
-			t.Errorf("Save accepted %+v", c)
+		if err := f.Save("default", &Credentials{UID: "new", RefreshToken: "new"}); err == nil {
+			t.Errorf("%s: Save overwrote it", content)
+		}
+		if data, _ := os.ReadFile(f.Path); string(data) != content {
+			t.Errorf("%s: file changed to %s", content, data)
 		}
 	}
 }

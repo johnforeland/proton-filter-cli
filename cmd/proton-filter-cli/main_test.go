@@ -2,34 +2,60 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
 // fakeAPI accepts one refresh token, rotates it to "rotated", and serves one
-// filter named "old". It records the refresh tokens and filter calls it saw.
+// filter named "old". It records what it saw, in order.
 type fakeAPI struct {
 	validRefresh string
-	refreshes    []string
-	mutations    []string
-	logins       int
+	calls        []string // "refresh <token>", "list", "POST", "DELETE"
 	// rejectAccess is an access token the filter endpoints refuse with 401.
 	rejectAccess string
+	// onList runs on each filter list, to inspect state mid-command.
+	onList func()
 }
 
-func setup(t *testing.T, f *fakeAPI) (credsPath string) {
+func (f *fakeAPI) mutations() []string {
+	var out []string
+	for _, c := range f.calls {
+		if c == "POST" || c == "PUT" || c == "DELETE" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fakeAPI) refreshes() []string {
+	var out []string
+	for _, c := range f.calls {
+		if token, ok := strings.CutPrefix(c, "refresh "); ok {
+			out = append(out, token)
+		}
+	}
+	return out
+}
+
+// setup starts the fake API and an in-memory keyring, and clears every
+// environment variable the CLI reads.
+func setup(t *testing.T, f *fakeAPI) {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /auth/v4/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ RefreshToken string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		f.refreshes = append(f.refreshes, req.RefreshToken)
+		f.calls = append(f.calls, "refresh "+req.RefreshToken)
 		if req.RefreshToken != f.validRefresh {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			_, _ = w.Write([]byte(`{"Code":10013,"Error":"Invalid refresh token"}`))
@@ -38,9 +64,8 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 		_, _ = w.Write([]byte(`{"Code":1000,"AccessToken":"access","RefreshToken":"rotated"}`))
 	})
 	mux.HandleFunc("POST /auth/v4/info", func(w http.ResponseWriter, _ *http.Request) {
-		f.logins++
+		t.Error("the command tried to log in")
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		_, _ = w.Write([]byte(`{"Code":8002,"Error":"refused"}`))
 	})
 	mux.HandleFunc("/mail/v4/filters", func(w http.ResponseWriter, r *http.Request) {
 		if f.rejectAccess != "" && r.Header.Get("Authorization") == "Bearer "+f.rejectAccess {
@@ -48,8 +73,13 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 			_, _ = w.Write([]byte(`{"Code":401,"Error":"Invalid access token"}`))
 			return
 		}
-		if r.Method != http.MethodGet {
-			f.mutations = append(f.mutations, r.Method)
+		if r.Method == http.MethodGet {
+			f.calls = append(f.calls, "list")
+			if f.onList != nil {
+				f.onList()
+			}
+		} else {
+			f.calls = append(f.calls, r.Method)
 		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":1,"Sieve":"keep;"}],"Filter":{"ID":"2"}}`))
 	})
@@ -57,7 +87,7 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 		_, _ = w.Write([]byte(`{"Code":1000,"Issues":[]}`))
 	})
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
-		f.mutations = append(f.mutations, r.Method)
+		f.calls = append(f.calls, r.Method)
 		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	srv := httptest.NewServer(mux)
@@ -67,170 +97,238 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = previous })
 
-	credsPath = filepath.Join(t.TempDir(), "credentials.json")
-	t.Setenv("PROTON_CREDENTIALS_FILE", credsPath)
-	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_REFRESH_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD"} {
+	keyring.MockInit()
+	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD", "PROTON_CREDENTIALS_FILE"} {
 		t.Setenv(name, "")
 	}
-	return credsPath
 }
 
-func TestBuildClient_Cascade(t *testing.T) {
+func save(t *testing.T, store credentials.Store, profile, uid, token string) {
+	t.Helper()
+	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: token}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func refreshToken(t *testing.T, store credentials.Store, profile string) string {
+	t.Helper()
+	c, err := store.Load(profile)
+	if err != nil || c == nil {
+		t.Fatalf("load %s: %+v, %v", profile, c, err)
+	}
+	return c.RefreshToken
+}
+
+func TestList_UsesTheChosenProfile(t *testing.T) {
 	tests := []struct {
-		name          string
-		valid         string
-		cached        string
-		env           string
-		password      string
-		wantOK        bool
-		wantRefreshes []string
-		wantLogins    int
+		name        string
+		args        []string
+		wantProfile string
 	}{
-		{name: "cache wins", valid: "cached", cached: "cached", env: "env", password: "pw", wantOK: true, wantRefreshes: []string{"cached"}},
-		{name: "falls back to env tokens", valid: "env", cached: "stale", env: "env", password: "pw", wantOK: true, wantRefreshes: []string{"stale", "env"}},
-		{name: "falls back to password", cached: "stale", env: "stale2", password: "pw", wantRefreshes: []string{"stale", "stale2"}, wantLogins: 1},
-		{name: "nothing configured"},
+		{name: "default", wantProfile: "default"},
+		{name: "--profile test", args: []string{"--profile", "test"}, wantProfile: "test"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeAPI{validRefresh: tt.valid}
-			path := setup(t, f)
-			if tt.cached != "" {
-				if err := credentials.Save(path, &credentials.Credentials{UID: "uid", RefreshToken: tt.cached}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tt.env != "" {
-				t.Setenv("PROTON_UID", "uid")
-				t.Setenv("PROTON_REFRESH_TOKEN", tt.env)
-			}
-			if tt.password != "" {
-				t.Setenv("PROTON_USERNAME", "user")
-				t.Setenv("PROTON_PASSWORD", tt.password)
-			}
+			f := &fakeAPI{validRefresh: tt.wantProfile + "-token"}
+			setup(t, f)
+			store := credentials.Keyring{}
+			save(t, store, "default", "real", "default-token")
+			save(t, store, "test", "test", "test-token")
 
-			_, ok := buildClient()
-			if ok != tt.wantOK {
-				t.Errorf("ok = %v, want %v", ok, tt.wantOK)
+			if exit := runList(tt.args); exit != 0 {
+				t.Fatalf("exit = %d", exit)
 			}
-			if !slices.Equal(f.refreshes, tt.wantRefreshes) {
-				t.Errorf("refreshes = %v, want %v", f.refreshes, tt.wantRefreshes)
+			if got := f.refreshes(); !slices.Equal(got, []string{tt.wantProfile + "-token"}) {
+				t.Errorf("refreshed %v, want only the %s profile's token", got, tt.wantProfile)
 			}
-			if f.logins != tt.wantLogins {
-				t.Errorf("logins = %d, want %d", f.logins, tt.wantLogins)
-			}
-			if tt.wantOK {
-				saved, err := credentials.Load(path)
-				if err != nil || saved == nil || saved.RefreshToken != "rotated" {
-					t.Errorf("saved credentials = %+v, %v; want the rotated token", saved, err)
+			for _, profile := range []string{"default", "test"} {
+				want := profile + "-token"
+				if profile == tt.wantProfile {
+					want = "rotated"
+				}
+				if got := refreshToken(t, store, profile); got != want {
+					t.Errorf("profile %s holds %q, want %q", profile, got, want)
 				}
 			}
 		})
 	}
 }
 
-func TestBuildClient_AccessToken(t *testing.T) {
-	f := &fakeAPI{validRefresh: "cached"}
-	path := setup(t, f)
-	if err := credentials.Save(path, &credentials.Credentials{UID: "uid", RefreshToken: "cached"}); err != nil {
-		t.Fatal(err)
+// The rotated token must be saved before any filter request.
+func TestSync_SavesRotatedTokenFirst(t *testing.T) {
+	f := &fakeAPI{validRefresh: "token"}
+	setup(t, f)
+	store := credentials.Keyring{}
+	save(t, store, "default", "uid", "token")
+	f.onList = func() {
+		if got := refreshToken(t, store, "default"); got != "rotated" {
+			t.Errorf("listing filters while the profile still holds %q", got)
+		}
 	}
-	t.Setenv("PROTON_UID", "uid")
-	t.Setenv("PROTON_ACCESS_TOKEN", "access")
-	t.Setenv("PROTON_USERNAME", "user")
-	t.Setenv("PROTON_PASSWORD", "pw")
-
-	client, ok := buildClient()
-	if !ok {
-		t.Fatal("buildClient failed")
-	}
-	if _, err := client.ListFilters(); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.refreshes) != 0 || f.logins != 0 {
-		t.Errorf("refreshes = %v, logins = %d; want none", f.refreshes, f.logins)
-	}
-	saved, _ := credentials.Load(path)
-	if saved == nil || saved.RefreshToken != "cached" {
-		t.Errorf("saved credentials changed: %+v", saved)
-	}
-
-	t.Setenv("PROTON_UID", "")
-	if _, ok := buildClient(); ok {
-		t.Error("PROTON_ACCESS_TOKEN without PROTON_UID was accepted")
+	if exit := runSync([]string{"--dry-run", "--filters-dir", writeFilters(t, "new")}); exit != 0 {
+		t.Fatalf("exit = %d", exit)
 	}
 }
 
-func TestBuildClient_AccessTokenRejectedFallsBack(t *testing.T) {
+type failingStore struct{ credentials.Store }
+
+func (failingStore) Save(string, *credentials.Credentials) error { return errors.New("keyring locked") }
+
+// If the rotated token can't be saved, nothing else happens.
+func TestSync_StopsWhenSavingFails(t *testing.T) {
+	f := &fakeAPI{validRefresh: "token"}
+	setup(t, f)
+	save(t, credentials.Keyring{}, "default", "uid", "token")
+	previous := newKeyring
+	newKeyring = func() credentials.Store { return failingStore{credentials.Keyring{}} }
+	t.Cleanup(func() { newKeyring = previous })
+
+	if exit := runSync([]string{"--filters-dir", writeFilters(t, "new")}); exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if !slices.Equal(f.calls, []string{"refresh token"}) {
+		t.Errorf("calls = %v, want only the refresh", f.calls)
+	}
+}
+
+func TestSync_NoSessionForProfile(t *testing.T) {
+	f := &fakeAPI{}
+	setup(t, f)
+	save(t, credentials.Keyring{}, "default", "real", "token")
+	if exit := runSync([]string{"--profile", "test", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("calls = %v, want none: the default profile must not be used instead", f.calls)
+	}
+}
+
+func TestCredentialsFile(t *testing.T) {
+	for _, viaEnv := range []bool{false, true} {
+		f := &fakeAPI{validRefresh: "file-token"}
+		setup(t, f)
+		save(t, credentials.Keyring{}, "default", "real", "keyring-token")
+		file := credentials.File{Path: filepath.Join(t.TempDir(), "creds.json")}
+		save(t, file, "default", "uid", "file-token")
+
+		args := []string{"--credentials-file", file.Path}
+		if viaEnv {
+			args = nil
+			t.Setenv("PROTON_CREDENTIALS_FILE", file.Path)
+		}
+		if exit := runList(args); exit != 0 {
+			t.Fatalf("viaEnv=%v: exit = %d", viaEnv, exit)
+		}
+		if got := refreshToken(t, file, "default"); got != "rotated" {
+			t.Errorf("viaEnv=%v: file holds %q, want the rotated token", viaEnv, got)
+		}
+		if got := refreshToken(t, credentials.Keyring{}, "default"); got != "keyring-token" {
+			t.Errorf("viaEnv=%v: keyring changed to %q", viaEnv, got)
+		}
+	}
+}
+
+func TestAccessToken(t *testing.T) {
 	tests := []struct {
-		name          string
-		cached        string
-		wantOK        bool
-		wantRefreshes []string
-		wantLogins    int
+		name      string
+		args      []string
+		uid       string
+		reject    bool
+		wantExit  int
+		wantCalls []string
 	}{
-		{name: "to the cached session", cached: "cached", wantOK: true, wantRefreshes: []string{"cached"}},
-		{name: "to the password", wantLogins: 1},
+		{name: "used as is", uid: "uid", wantCalls: []string{"list"}},
+		{name: "rejected: no fallback to a profile", uid: "uid", reject: true, wantExit: 1},
+		{name: "with --profile", args: []string{"--profile", "test"}, uid: "uid", wantExit: 1},
+		{name: "with --profile default", args: []string{"--profile", "default"}, uid: "uid", wantExit: 1},
+		{name: "with --credentials-file", args: []string{"--credentials-file", "x.json"}, uid: "uid", wantExit: 1},
+		{name: "without PROTON_UID", wantExit: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeAPI{validRefresh: "cached", rejectAccess: "expired"}
-			path := setup(t, f)
-			if tt.cached != "" {
-				if err := credentials.Save(path, &credentials.Credentials{UID: "uid", RefreshToken: tt.cached}); err != nil {
-					t.Fatal(err)
-				}
+			f := &fakeAPI{validRefresh: "token"}
+			if tt.reject {
+				f.rejectAccess = "access-env"
 			}
-			t.Setenv("PROTON_UID", "uid")
-			t.Setenv("PROTON_ACCESS_TOKEN", "expired")
-			t.Setenv("PROTON_USERNAME", "user")
-			t.Setenv("PROTON_PASSWORD", "pw")
+			setup(t, f)
+			save(t, credentials.Keyring{}, "default", "real", "token")
+			t.Setenv("PROTON_UID", tt.uid)
+			t.Setenv("PROTON_ACCESS_TOKEN", "access-env")
 
-			if _, ok := buildClient(); ok != tt.wantOK {
-				t.Errorf("ok = %v, want %v", ok, tt.wantOK)
+			if exit := runList(tt.args); exit != tt.wantExit {
+				t.Errorf("exit = %d, want %d", exit, tt.wantExit)
 			}
-			if !slices.Equal(f.refreshes, tt.wantRefreshes) || f.logins != tt.wantLogins {
-				t.Errorf("refreshes = %v, logins = %d; want %v, %d", f.refreshes, f.logins, tt.wantRefreshes, tt.wantLogins)
+			if !slices.Equal(f.calls, tt.wantCalls) {
+				t.Errorf("calls = %v, want %v", f.calls, tt.wantCalls)
+			}
+			if got := refreshToken(t, credentials.Keyring{}, "default"); got != "token" {
+				t.Errorf("the default profile was used: it holds %q", got)
 			}
 		})
+	}
+}
+
+func TestFlags(t *testing.T) {
+	setup(t, &fakeAPI{})
+	for _, args := range [][]string{
+		{"--profile", "Bad Name"},
+		{"--profile", ""},
+		{"extra"},
+		{"--unknown"},
+	} {
+		if exit := runList(args); exit != 1 {
+			t.Errorf("list %v: exit = %d, want 1", args, exit)
+		}
+		if exit := runLogin(args); exit != 1 {
+			t.Errorf("login %v: exit = %d, want 1", args, exit)
+		}
+		if exit := runSync(args); exit != 1 {
+			t.Errorf("sync %v: exit = %d, want 1", args, exit)
+		}
 	}
 }
 
 func TestRunSync(t *testing.T) {
 	tests := []struct {
 		name          string
-		file          string
+		files         []string
 		args          []string
 		wantExit      int
 		wantMutations []string
 		wantRefreshes int
 	}{
-		{name: "keeps server-only filters", file: "new.sieve", wantMutations: []string{"POST"}, wantRefreshes: 1},
-		{name: "--delete removes them", file: "new.sieve", args: []string{"--delete"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
-		{name: "--dry-run changes nothing", file: "new.sieve", args: []string{"--delete", "--dry-run"}, wantRefreshes: 1},
+		{name: "keeps server-only filters", files: []string{"new"}, wantMutations: []string{"POST"}, wantRefreshes: 1},
+		{name: "--delete removes them first", files: []string{"new"}, args: []string{"--delete"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
+		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--delete", "--dry-run"}, wantRefreshes: 1},
 		{name: "--delete on an empty folder uses no token", args: []string{"--delete"}, wantExit: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeAPI{validRefresh: "env"}
+			f := &fakeAPI{validRefresh: "token"}
 			setup(t, f)
-			t.Setenv("PROTON_UID", "uid")
-			t.Setenv("PROTON_REFRESH_TOKEN", "env")
-			dir := t.TempDir()
-			if tt.file != "" {
-				if err := os.WriteFile(filepath.Join(dir, tt.file), []byte("stop;"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if exit := runSync(append(tt.args, "--filters-dir", dir)); exit != tt.wantExit {
+			save(t, credentials.Keyring{}, "default", "uid", "token")
+			if exit := runSync(append(tt.args, "--filters-dir", writeFilters(t, tt.files...))); exit != tt.wantExit {
 				t.Errorf("exit = %d, want %d", exit, tt.wantExit)
 			}
-			if !slices.Equal(f.mutations, tt.wantMutations) {
-				t.Errorf("mutations = %v, want %v", f.mutations, tt.wantMutations)
+			if got := f.mutations(); !slices.Equal(got, tt.wantMutations) {
+				t.Errorf("mutations = %v, want %v", got, tt.wantMutations)
 			}
-			if len(f.refreshes) != tt.wantRefreshes {
-				t.Errorf("refreshes = %d, want %d", len(f.refreshes), tt.wantRefreshes)
+			if got := len(f.refreshes()); got != tt.wantRefreshes {
+				t.Errorf("refreshes = %d, want %d", got, tt.wantRefreshes)
 			}
 		})
 	}
+}
+
+// writeFilters writes one trivial .sieve file per name and returns the folder.
+func writeFilters(t *testing.T, names ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name+".sieve"), []byte("stop;"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
