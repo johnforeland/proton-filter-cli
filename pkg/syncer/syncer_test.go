@@ -21,6 +21,7 @@ type mockClient struct {
 	nextCreatedID string
 	invalid       map[string]bool // scripts that ValidateSieve rejects
 	updatedStatus []int
+	calls         []string // "create <name>" and "delete <id>", in order
 }
 
 func (m *mockClient) ValidateSieve(sieve string) error {
@@ -42,6 +43,7 @@ func (m *mockClient) CreateFilter(name, sieve string) (*api.Filter, error) {
 		return nil, m.createErr
 	}
 	m.createdNames = append(m.createdNames, name)
+	m.calls = append(m.calls, "create "+name)
 	id := m.nextCreatedID
 	if id == "" {
 		id = "created-" + name
@@ -63,7 +65,24 @@ func (m *mockClient) DeleteFilter(id string) error {
 		return m.deleteErr
 	}
 	m.deletedIDs = append(m.deletedIDs, id)
+	m.calls = append(m.calls, "delete "+id)
 	return nil
+}
+
+// A rename with --delete must free the old filter's slot before creating the
+// new one: Proton's free plan allows one active filter.
+func TestSync_DeletesBeforeCreating(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "old", Sieve: "keep;"}}}
+	result, err := Sync(map[string]string{"new": "keep;"}, mc, Options{Delete: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"delete 1", "create new"}; fmt.Sprint(mc.calls) != fmt.Sprint(want) {
+		t.Errorf("calls = %v, want %v", mc.calls, want)
+	}
+	if len(result.Changes) != 2 || result.Changes[0].Action != ActionCreate || result.Changes[1].Action != ActionDelete {
+		t.Errorf("changes = %+v, want the create listed before the delete", result.Changes)
+	}
 }
 
 // ---- Test cases ----

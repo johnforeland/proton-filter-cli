@@ -78,7 +78,7 @@ proton-filter-cli sync --filters-dir ./filters
 proton-filter-cli sync --delete --filters-dir ./filters
 ```
 
-`--delete` also removes filters you made in Proton Mail itself. It refuses to run if the folder has no `.sieve` files.
+`--delete` also removes filters you made in Proton Mail itself. It refuses to run if the folder has no `.sieve` files. Deletes are applied first, so a rename works even on Proton's free plan, which allows one active filter.
 
 ### 3. List server-side filters
 

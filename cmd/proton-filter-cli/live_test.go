@@ -358,11 +358,8 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	onServer("unmanaged", script("two"))
 
 	// --delete removes a filter that has no local file, through the command.
-	// sync creates before it deletes, and the free plan allows one active
-	// filter, so turn this one off first to make room.
-	if _, err := l.client.UpdateFilter(created.ID, name, script("two"), 0); err != nil {
-		t.Fatalf("disable: %v", err)
-	}
+	// This is a rename on a free plan: the delete must free the only slot
+	// before the create.
 	other := l.prefix + "other"
 	if exit := runSync([]string{"--delete", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
 		t.Fatalf("sync --delete exited %d", exit)

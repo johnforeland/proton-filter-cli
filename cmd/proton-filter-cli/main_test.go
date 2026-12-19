@@ -206,7 +206,7 @@ func TestRunSync(t *testing.T) {
 		wantRefreshes int
 	}{
 		{name: "keeps server-only filters", file: "new.sieve", wantMutations: []string{"POST"}, wantRefreshes: 1},
-		{name: "--delete removes them", file: "new.sieve", args: []string{"--delete"}, wantMutations: []string{"POST", "DELETE"}, wantRefreshes: 1},
+		{name: "--delete removes them", file: "new.sieve", args: []string{"--delete"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
 		{name: "--dry-run changes nothing", file: "new.sieve", args: []string{"--delete", "--dry-run"}, wantRefreshes: 1},
 		{name: "--delete on an empty folder uses no token", args: []string{"--delete"}, wantExit: 1},
 	}

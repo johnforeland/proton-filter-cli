@@ -49,7 +49,7 @@ type Change struct {
 // Result holds the complete outcome of a Sync call.
 type Result struct {
 	// Changes lists creates, updates and skips by name, followed by deletes
-	// and unmanaged filters by name.
+	// and unmanaged filters by name. Deletes are applied before the rest.
 	Changes []Change
 	Errors  []error
 }
@@ -103,11 +103,19 @@ func Sync(local map[string]string, client FilterClient, opts Options) (*Result, 
 	if opts.DryRun {
 		return result, nil
 	}
-	for i := range result.Changes {
-		c := &result.Changes[i]
-		if err := apply(c, local[c.Name], remoteByName[c.Name], client); err != nil {
-			c.Err = err
-			result.Errors = append(result.Errors, fmt.Errorf("%s %q: %w", c.Action, c.Name, err))
+	// Deletes go first, so they free room before anything is created: Proton's
+	// free plan allows one active filter, and renaming a file with --delete
+	// is a create plus a delete.
+	for _, deletes := range []bool{true, false} {
+		for i := range result.Changes {
+			c := &result.Changes[i]
+			if (c.Action == ActionDelete) != deletes {
+				continue
+			}
+			if err := apply(c, local[c.Name], remoteByName[c.Name], client); err != nil {
+				c.Err = err
+				result.Errors = append(result.Errors, fmt.Errorf("%s %q: %w", c.Action, c.Name, err))
+			}
 		}
 	}
 	return result, nil
