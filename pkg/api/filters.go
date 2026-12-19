@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 const (
@@ -76,10 +77,11 @@ func (c *Client) CreateFilter(name, sieve string) (*Filter, error) {
 }
 
 // UpdateFilter replaces the sieve script for an existing filter identified by id.
-func (c *Client) UpdateFilter(id, name, sieve string) (*Filter, error) {
+// status is the filter's current Status, so a disabled filter stays disabled.
+func (c *Client) UpdateFilter(id, name, sieve string, status int) (*Filter, error) {
 	body := filterWriteRequest{
 		Name:    name,
-		Status:  StatusEnabled,
+		Status:  status,
 		Version: SieveVersion2,
 		Sieve:   sieve,
 	}
@@ -114,12 +116,29 @@ type validateSieveRequest struct {
 
 // validateSieveResponse holds any issues returned by the check endpoint.
 type validateSieveResponse struct {
-	Code   int `json:"Code"`
-	Issues []struct {
-		Type       string `json:"Type"`
-		LineNumber int    `json:"LineNumber"`
-		Message    string `json:"Message"`
-	} `json:"Issues"`
+	Code   int          `json:"Code"`
+	Issues []sieveIssue `json:"Issues"`
+}
+
+// sieveIssue accepts both a flat line number and the editor annotation shape
+// used by Proton's web client, where From.Line counts from zero.
+type sieveIssue struct {
+	LineNumber int    `json:"LineNumber"`
+	Message    string `json:"Message"`
+	From       *struct {
+		Line int `json:"Line"`
+	} `json:"From"`
+}
+
+func (i sieveIssue) String() string {
+	line := i.LineNumber
+	if line == 0 && i.From != nil {
+		line = i.From.Line + 1
+	}
+	if line > 0 {
+		return fmt.Sprintf("line %d: %s", line, i.Message)
+	}
+	return i.Message
 }
 
 // ValidateSieve checks the syntax of a sieve script without persisting it.
@@ -134,8 +153,11 @@ func (c *Client) ValidateSieve(sieve string) error {
 		return fmt.Errorf("validate sieve: %w", err)
 	}
 	if len(out.Issues) > 0 {
-		first := out.Issues[0]
-		return fmt.Errorf("sieve syntax error at line %d: %s (%s)", first.LineNumber, first.Message, first.Type)
+		msgs := make([]string, len(out.Issues))
+		for i, issue := range out.Issues {
+			msgs[i] = issue.String()
+		}
+		return fmt.Errorf("invalid sieve: %s", strings.Join(msgs, "; "))
 	}
 	return nil
 }

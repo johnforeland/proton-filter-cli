@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Enforce branch naming convention.
+# Enforce branch naming convention, then give CI a fresh Proton test token
+# (tools/test-session; skipped without .env).
 # Allowed: main, feature/*, bug/*, breaking/*
 
 branch=$(git symbolic-ref --short HEAD 2>/dev/null)
@@ -10,6 +11,15 @@ if [[ -z "$branch" ]]; then
 fi
 
 if [[ "$branch" == "main" ]] || [[ "$branch" =~ ^(feature|bug|breaking)/.+ ]]; then
+  root=$(git rev-parse --show-toplevel)
+  if [[ ! -f "$root/.env" ]]; then
+    exit 0
+  fi
+  if ! (cd "$root" && go run ./tools/test-session); then
+    echo "pre-push: couldn't set the Proton test token; CI will skip or fail its dry run." >&2
+    echo "Fix .env or 'gh auth', or push with --no-verify to skip." >&2
+    exit 1
+  fi
   exit 0
 fi
 

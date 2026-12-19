@@ -26,49 +26,99 @@ jobs:
             exit 1
           fi
 
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Run vet
+        # The live tag also checks the integration tests compile.
+        run: |
+          go vet ./...
+          go vet -tags live ./...
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck ./...
+
   test:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
           cache: true
-
-      - name: Build
-        run: go build -o proton-filter-cli ./cmd/proton-filter-cli/
 
       - name: Run tests
-        run: go test ./...
+        run: go test -race ./...
 
-      - name: Run vet
-        run: go vet ./...
-
-      - name: Run govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
-          govulncheck ./...
-
+  # Against the Proton test account (no 2FA), on pull requests only: after a
+  # merge the access token has likely expired, and the same code was tested.
+  # Forks get no secrets, and Dependabot only gets Build and Test.
   integration:
-    name: Integration test
+    name: Integration
+    needs: [build, test]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    # The tests empty the test account, so runs take turns.
+    concurrency:
+      group: proton-test-account
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
           cache: true
 
-      - name: Build
-        run: go build -o proton-filter-cli ./cmd/proton-filter-cli/
+      # This checkout's action, with the access token the pre-push hook set
+      # (tools/test-session). It logs in only if that token has expired,
+      # which is when Proton may ask for a CAPTCHA.
+      - name: Sync examples with the action (dry run)
+        uses: ./
+        with:
+          dry-run: true
+          filters-dir: ./examples
+          proton-uid: ${{ secrets.PROTON_TEST_UID }}
+          proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
+          proton-username: ${{ secrets.PROTON_TEST_USERNAME }}
+          proton-password: ${{ secrets.PROTON_TEST_PASSWORD }}
 
-      - name: Verify API connectivity (dry-run)
+      # cmd/proton-filter-cli/live_test.go: dry runs of every kind send no
+      # write and change nothing; then a real create, update and delete.
+      # Empties the test account (the free plan allows one active filter).
+      - name: Run integration tests
         env:
+          PROTON_UID: ${{ secrets.PROTON_TEST_UID }}
+          PROTON_ACCESS_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
           PROTON_USERNAME: ${{ secrets.PROTON_TEST_USERNAME }}
           PROTON_PASSWORD: ${{ secrets.PROTON_TEST_PASSWORD }}
-        run: ./proton-filter-cli sync --dry-run --filters-dir ./examples
+        run: go test -tags live -run Live -count=1 -p 1 -v ./cmd/proton-filter-cli/
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, test]
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    uses: ./.github/workflows/auto-release.yml

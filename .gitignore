@@ -1,5 +1,5 @@
 # Compiled binary
-proton-filter-cli
+/proton-filter-cli
 
 # GoReleaser output
 dist/

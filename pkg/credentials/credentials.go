@@ -18,8 +18,9 @@ type Credentials struct {
 }
 
 // DefaultPath returns the default credentials file location:
-//   $XDG_CONFIG_HOME/proton-filter-cli/credentials.json, or
-//   $HOME/.config/proton-filter-cli/credentials.json as a fallback.
+//
+//	$XDG_CONFIG_HOME/proton-filter-cli/credentials.json, or
+//	$HOME/.config/proton-filter-cli/credentials.json as a fallback.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {

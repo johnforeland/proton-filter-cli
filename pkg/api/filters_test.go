@@ -185,7 +185,7 @@ func TestUpdateFilter_Success(t *testing.T) {
 	})
 
 	client, _ := testServer(t, handler)
-	got, err := client.UpdateFilter("upd-id", "updated-filter", `require ["fileinto"]; fileinto "Inbox";`)
+	got, err := client.UpdateFilter("upd-id", "updated-filter", `require ["fileinto"]; fileinto "Inbox";`, StatusEnabled)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestUpdateFilter_NotFound(t *testing.T) {
 		}))
 	})
 	client, _ := testServer(t, handler)
-	_, err := client.UpdateFilter("nonexistent", "filter", "# sieve")
+	_, err := client.UpdateFilter("nonexistent", "filter", "# sieve", StatusEnabled)
 	if err == nil {
 		t.Error("expected error, got nil")
 	}
@@ -361,5 +361,29 @@ func assertContentType(t *testing.T, r *http.Request) {
 	ct := r.Header.Get("Content-Type")
 	if !strings.Contains(ct, "application/json") {
 		t.Errorf("expected JSON Content-Type, got %q", ct)
+	}
+}
+
+func TestUpdateFilter_KeepsStatus(t *testing.T) {
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body filterWriteRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Status != 0 {
+			t.Errorf("status = %d, want 0", body.Status)
+		}
+		_, _ = w.Write([]byte(`{"Code":1000}`))
+	}))
+	if _, err := client.UpdateFilter("id", "name", "keep;", 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateSieve_EditorIssueShape(t *testing.T) {
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Code":1000,"Issues":[{"message":"unknown command","severity":"error","from":{"line":2,"ch":0}}]}`))
+	}))
+	err := client.ValidateSieve("bad")
+	if err == nil || !strings.Contains(err.Error(), "line 3: unknown command") {
+		t.Errorf("error = %v, want it to name line 3", err)
 	}
 }
