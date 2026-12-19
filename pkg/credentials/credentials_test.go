@@ -113,3 +113,28 @@ func TestFile_Damaged(t *testing.T) {
 		t.Error("loaded a broken file")
 	}
 }
+
+// A file of any other shape is refused rather than read as empty, so saving
+// can't overwrite it.
+func TestFile_RefusesOtherFormats(t *testing.T) {
+	for _, content := range []string{
+		`{"token":"x"}`,
+		`{}`,
+		`{"profiles":{},"uid":"u"}`,
+		`[]`,
+	} {
+		f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
+		if err := os.WriteFile(f.Path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Load("default"); err == nil {
+			t.Errorf("%s: Load accepted it", content)
+		}
+		if err := f.Save("default", &Credentials{UID: "new", RefreshToken: "new"}); err == nil {
+			t.Errorf("%s: Save overwrote it", content)
+		}
+		if data, _ := os.ReadFile(f.Path); string(data) != content {
+			t.Errorf("%s: file changed to %s", content, data)
+		}
+	}
+}

@@ -124,6 +124,15 @@ func (f File) read() (*fileContents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read credentials: %w", err)
 	}
+	// Refuse any other shape, so a save never overwrites a file this tool
+	// didn't write.
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("parse credentials file %q: %w", f.Path, err)
+	}
+	if _, ok := top["profiles"]; !ok || len(top) != 1 {
+		return nil, fmt.Errorf("credentials file %q is not a proton-filter-cli credentials file; choose another path", f.Path)
+	}
 	var contents fileContents
 	if err := json.Unmarshal(data, &contents); err != nil {
 		return nil, fmt.Errorf("parse credentials file %q: %w", f.Path, err)
