@@ -70,7 +70,7 @@ Environment variables:
   fall through to the next):
     0. PROTON_UID + PROTON_ACCESS_TOKEN   — a short-lived access token,
                                             used as is: no refresh, nothing
-                                            saved. Used alone when set
+                                            saved
     1. Credentials cache file             — written by 'login' or by any
                                             successful auth; auto-updated
                                             on every token refresh
@@ -286,7 +286,7 @@ func runList() int {
 // and failures at one level fall through to the next:
 //
 //  0. PROTON_UID + PROTON_ACCESS_TOKEN env vars, used as is. Nothing is
-//     refreshed or saved, and no other source is tried.
+//     refreshed or saved; if Proton rejects it, the next source is tried.
 //  1. Credentials cache file (written by previous runs or by 'login').
 //  2. PROTON_UID + PROTON_REFRESH_TOKEN env vars.
 //  3. PROTON_USERNAME + PROTON_PASSWORD env vars (SRP login).
@@ -302,9 +302,15 @@ func buildClient() (*api.Client, bool) {
 			fmt.Fprintln(os.Stderr, "error: PROTON_ACCESS_TOKEN needs PROTON_UID")
 			return nil, false
 		}
-		return api.New(apiBase, envUID, envAccess, func() (string, error) {
+		client := api.New(apiBase, envUID, envAccess, func() (string, error) {
 			return "", errAccessTokenExpired
-		}), true
+		})
+		// Check it now, so an expired token can fall back to the sources below.
+		_, err := client.ListFilters()
+		if !errors.Is(err, errAccessTokenExpired) {
+			return client, true
+		}
+		fmt.Fprintln(os.Stderr, "warning: PROTON_ACCESS_TOKEN was rejected, trying next auth source")
 	}
 	envRefresh := os.Getenv("PROTON_REFRESH_TOKEN")
 	username := os.Getenv("PROTON_USERNAME")

@@ -1,7 +1,8 @@
 //go:build live
 
 // Live test against a real Proton account. CI runs it on pull requests with
-// the test account's short-lived access token:
+// the test account's short-lived access token, and logs in with
+// PROTON_USERNAME and PROTON_PASSWORD if that token has expired:
 //
 //	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./pkg/syncer/
 //
@@ -16,14 +17,11 @@ import (
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 )
 
 func TestLive_FilterLifecycle(t *testing.T) {
-	uid, access := os.Getenv("PROTON_UID"), os.Getenv("PROTON_ACCESS_TOKEN")
-	if uid == "" || access == "" {
-		t.Skip("PROTON_UID and PROTON_ACCESS_TOKEN are not set")
-	}
-	client := api.New(api.DefaultAPIBase, uid, access, nil)
+	client := liveClient(t)
 
 	run := os.Getenv("GITHUB_RUN_ID")
 	if run == "" {
@@ -106,6 +104,29 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	if find(t, client, name) != nil {
 		t.Fatal("delete: filter is still on the server")
 	}
+}
+
+// liveClient uses the access token, or logs in when it is missing or expired.
+func liveClient(t *testing.T) *api.Client {
+	t.Helper()
+	uid, access := os.Getenv("PROTON_UID"), os.Getenv("PROTON_ACCESS_TOKEN")
+	if uid != "" && access != "" {
+		client := api.New(api.DefaultAPIBase, uid, access, nil)
+		_, err := client.ListFilters()
+		if err == nil {
+			return client
+		}
+		t.Logf("access token failed (%v), logging in", err)
+	}
+	username, password := os.Getenv("PROTON_USERNAME"), os.Getenv("PROTON_PASSWORD")
+	if username == "" || password == "" {
+		t.Skip("no working PROTON_ACCESS_TOKEN, and PROTON_USERNAME and PROTON_PASSWORD are not set")
+	}
+	creds, err := auth.Login(api.DefaultAPIBase, username, []byte(password))
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	return api.New(api.DefaultAPIBase, creds.UID, creds.AccessToken, nil)
 }
 
 func find(t *testing.T, client *api.Client, name string) *api.Filter {

@@ -116,7 +116,7 @@ Proton rotates the refresh token on every use. The CLI always persists rotated t
 |---|---|---|
 | `PROTON_UID` | `sync`, `list` | User ID (paired with `PROTON_REFRESH_TOKEN`) |
 | `PROTON_REFRESH_TOKEN` | `sync`, `list` | Refresh token (paired with `PROTON_UID`) |
-| `PROTON_ACCESS_TOKEN` | `sync`, `list` | Short-lived access token (paired with `PROTON_UID`), used as is and never refreshed or saved. Takes priority over every other source |
+| `PROTON_ACCESS_TOKEN` | `sync`, `list` | Short-lived access token (paired with `PROTON_UID`), used as is and never refreshed or saved. Tried first; if Proton rejects it, the other sources are tried |
 | `PROTON_USERNAME` | `login`, `sync`, `list` | Proton account username (prompted by `login` if unset) |
 | `PROTON_PASSWORD` | `login`, `sync`, `list` | Proton account password (prompted by `login` if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Override the credentials file path |
@@ -332,7 +332,7 @@ PROTON_TEST_USERNAME=...
 PROTON_TEST_PASSWORD=...
 ```
 
-On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI dry-runs the action on the pull request with that token, then empties the test account and creates, updates and deletes a filter on it (`pkg/syncer/live_test.go`; the account must be used only for this), so GitHub's runners never log in, which is where Proton asks for a CAPTCHA. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. `login` does the same. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
+On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI dry-runs the action on the pull request with that token, then empties the test account and creates, updates and deletes a filter on it (`pkg/syncer/live_test.go`; the account must be used only for this). With a fresh token, GitHub's runners don't log in, which is where Proton asks for a CAPTCHA. If the token has expired (say, when you re-run CI later), they fall back to logging in with the `PROTON_TEST_USERNAME` and `PROTON_TEST_PASSWORD` repository secrets, which may meet a CAPTCHA. Dependabot pull requests skip the Proton tests. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. `login` does the same. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
 
 ### Branch naming
 

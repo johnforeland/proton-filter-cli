@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +19,8 @@ type fakeAPI struct {
 	refreshes    []string
 	mutations    []string
 	logins       int
+	// rejectAccess is an access token the filter endpoints refuse with 401.
+	rejectAccess string
 }
 
 func setup(t *testing.T, f *fakeAPI) (credsPath string) {
@@ -42,6 +43,11 @@ func setup(t *testing.T, f *fakeAPI) (credsPath string) {
 		_, _ = w.Write([]byte(`{"Code":8002,"Error":"refused"}`))
 	})
 	mux.HandleFunc("/mail/v4/filters", func(w http.ResponseWriter, r *http.Request) {
+		if f.rejectAccess != "" && r.Header.Get("Authorization") == "Bearer "+f.rejectAccess {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"Code":401,"Error":"Invalid access token"}`))
+			return
+		}
 		if r.Method != http.MethodGet {
 			f.mutations = append(f.mutations, r.Method)
 		}
@@ -155,20 +161,38 @@ func TestBuildClient_AccessToken(t *testing.T) {
 	}
 }
 
-func TestBuildClient_AccessTokenRejected(t *testing.T) {
-	setup(t, &fakeAPI{})
-	previous := apiBase
-	apiBase = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"Code":401,"Error":"Invalid access token"}`))
-	})).URL
-	t.Cleanup(func() { apiBase = previous })
-	t.Setenv("PROTON_UID", "uid")
-	t.Setenv("PROTON_ACCESS_TOKEN", "expired")
+func TestBuildClient_AccessTokenRejectedFallsBack(t *testing.T) {
+	tests := []struct {
+		name          string
+		cached        string
+		wantOK        bool
+		wantRefreshes []string
+		wantLogins    int
+	}{
+		{name: "to the cached session", cached: "cached", wantOK: true, wantRefreshes: []string{"cached"}},
+		{name: "to the password", wantLogins: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeAPI{validRefresh: "cached", rejectAccess: "expired"}
+			path := setup(t, f)
+			if tt.cached != "" {
+				if err := credentials.Save(path, &credentials.Credentials{UID: "uid", RefreshToken: tt.cached}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PROTON_UID", "uid")
+			t.Setenv("PROTON_ACCESS_TOKEN", "expired")
+			t.Setenv("PROTON_USERNAME", "user")
+			t.Setenv("PROTON_PASSWORD", "pw")
 
-	client, _ := buildClient()
-	if _, err := client.ListFilters(); !errors.Is(err, errAccessTokenExpired) {
-		t.Errorf("err = %v, want errAccessTokenExpired", err)
+			if _, ok := buildClient(); ok != tt.wantOK {
+				t.Errorf("ok = %v, want %v", ok, tt.wantOK)
+			}
+			if !slices.Equal(f.refreshes, tt.wantRefreshes) || f.logins != tt.wantLogins {
+				t.Errorf("refreshes = %v, logins = %d; want %v, %d", f.refreshes, f.logins, tt.wantRefreshes, tt.wantLogins)
+			}
+		})
 	}
 }
 

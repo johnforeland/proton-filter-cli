@@ -34,9 +34,10 @@ jobs:
       group: proton-test-account
       cancel-in-progress: false
     env:
-      # Set by the pre-push hook (tools/test-session). Empty for forks and
-      # Dependabot, which get no secrets.
-      HAS_TEST_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN != '' }}
+      # The access token comes from the pre-push hook (tools/test-session); the
+      # password is the fallback when it has expired. Forks get no secrets, and
+      # Dependabot pull requests only build and run the offline tests.
+      RUN_LIVE: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && (secrets.PROTON_TEST_ACCESS_TOKEN != '' || secrets.PROTON_TEST_PASSWORD != '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -60,30 +61,35 @@ jobs:
           govulncheck ./...
 
       # Runs this checkout's action against the Proton test account (no 2FA)
-      # with the access token the pre-push hook set. No login, so no CAPTCHA.
+      # with the access token the pre-push hook set. It logs in only if that
+      # token has expired, which is when Proton may ask for a CAPTCHA.
       # Pull requests only: after a merge the token has likely expired.
       - name: Sync examples to the test account (dry run)
-        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN == 'true'
+        if: env.RUN_LIVE == 'true'
         uses: ./
         with:
           dry-run: true
           filters-dir: ./examples
           proton-uid: ${{ secrets.PROTON_TEST_UID }}
           proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
+          proton-username: ${{ secrets.PROTON_TEST_USERNAME }}
+          proton-password: ${{ secrets.PROTON_TEST_PASSWORD }}
 
       # Empties the test account (the free plan allows one active filter),
       # then creates, updates, validates and deletes a filter, and leaves the
       # account empty.
       - name: Create, update and delete a filter on the test account
-        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN == 'true'
+        if: env.RUN_LIVE == 'true'
         env:
           PROTON_UID: ${{ secrets.PROTON_TEST_UID }}
           PROTON_ACCESS_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
+          PROTON_USERNAME: ${{ secrets.PROTON_TEST_USERNAME }}
+          PROTON_PASSWORD: ${{ secrets.PROTON_TEST_PASSWORD }}
         run: go test -tags live -run Live -count=1 -v ./pkg/syncer/
 
-      - name: Note skipped Proton dry run
-        if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN != 'true'
-        run: echo "::notice::Skipped the Proton dry run; no test token for this pull request."
+      - name: Note skipped Proton tests
+        if: github.event_name == 'pull_request' && env.RUN_LIVE != 'true'
+        run: echo "::notice::Skipped the Proton tests (Dependabot, a fork, or no test account secrets)."
 
   release:
     name: Release
