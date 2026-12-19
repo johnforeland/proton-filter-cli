@@ -1,6 +1,6 @@
 # proton-filter-cli
 
-A CLI tool and Go library for syncing local [Sieve](https://www.rfc-editor.org/rfc/rfc5228) filter files to [Proton Mail](https://proton.me). Add, edit, or delete a `.sieve` file and run one command to apply the changes.
+A command-line tool and Go library for syncing local [Sieve](https://www.rfc-editor.org/rfc/rfc5228) filter files to [Proton Mail](https://proton.me). Add, edit, or delete a `.sieve` file and run one command to apply the changes.
 
 ## How it works
 
@@ -50,20 +50,9 @@ make build
 proton-filter-cli login
 ```
 
-You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. Security keys are not supported. On success the tokens are written to a credentials file with permissions `0600`:
+You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. If Proton asks for a CAPTCHA, `login` prints a link: solve it in the browser, then press Enter. Security keys are not supported.
 
-- macOS: `~/Library/Application Support/proton-filter-cli/credentials.json`
-- Linux: `$XDG_CONFIG_HOME/proton-filter-cli/credentials.json`, or `~/.config/...` if unset
-
-```
-Login successful.
-Credentials saved to /Users/you/Library/Application Support/proton-filter-cli/credentials.json
-Subsequent sync / list calls will use this file automatically.
-```
-
-> Proton rotates the refresh token on every use. The CLI rewrites the file after each refresh so local runs keep working indefinitely without reauthenticating.
-
-> For non-interactive use without 2FA, set the `PROTON_USERNAME` and `PROTON_PASSWORD` environment variables.
+The session (an account ID and a refresh token, never your password) is saved in the system keyring: macOS Keychain, Linux Secret Service or Windows Credential Manager. Proton rotates the refresh token on every use, and the CLI saves each new one before it does anything else.
 
 ### 2. Sync filters
 
@@ -86,42 +75,35 @@ proton-filter-cli sync --delete --filters-dir ./filters
 proton-filter-cli list
 ```
 
-### 4. Create a session for GitHub Actions
+### Profiles
+
+Every command takes `--profile <name>`. Without it, the profile is `default`. Each profile is its own keyring entry, so a second account, such as one for testing, can never be mixed up with your real one:
 
 ```bash
-proton-filter-cli login --print-secrets
+proton-filter-cli login --profile test
+proton-filter-cli sync --profile test --dry-run --filters-dir ./filters
 ```
 
-This logs in, prints two `gh secret set` commands and saves nothing on your machine. Refresh tokens work only once, so CI needs a session of its own. Run the two commands in the repository that syncs your filters. They contain secrets, so don't share the output.
+A profile is chosen only by the flag, never by an environment variable, so a missing variable can't switch accounts. Because every command accepts it, a hook can require `--profile test` for anything an agent runs.
 
-> Requires the [GitHub CLI](https://cli.github.com/) (`gh`) to be installed and authenticated.
+### Credentials file
 
-### Token rotation
+Where there is no keyring, or when you want one, keep sessions in a JSON file instead: pass `--credentials-file <path>` or set `PROTON_CREDENTIALS_FILE`. The file holds one entry per profile and is written with mode `0600`. It is used only when you ask for it, never as a fallback.
 
-Proton rotates the refresh token on every use. The CLI always persists rotated tokens to the credentials cache file (see [Login](#1-login-one-time-setup) for its location), regardless of the original auth source. This means:
+### What the keyring protects against
 
-- **First run with env-var tokens**: the CLI refreshes the token and saves the new pair to the cache. Subsequent runs use the cache automatically.
-- **First run with username + password**: the CLI does an SRP login and saves the session to the cache. No further logins needed.
-- **Subsequent runs**: the CLI uses the cache. Env vars are only tried if the cache is missing or expired.
+On macOS, the keyring library writes items with `/usr/bin/security`, so any process running as you can read them with `security find-generic-password -w`. The keyring keeps the token out of files on disk, in backups and in repositories. It does not protect it from programs you run, including coding agents. Keep agents away from your real account with their own controls, such as Claude Code deny rules for `login`, `sync` and the `security` command.
 
 ## Environment variables
 
-`sync` and `list` resolve authentication as a cascade — each source is tried in order, and failures fall through to the next:
-
-1. Credentials cache file — written by `login` or any previous successful auth; auto-updated on every token refresh
-2. `PROTON_UID` + `PROTON_REFRESH_TOKEN` — env vars; on success the rotated token is saved to the cache for future runs
-3. `PROTON_USERNAME` + `PROTON_PASSWORD` — SRP login; session is saved to the cache automatically. Not possible for accounts with 2FA
-
 | Variable | Used by | Description |
 |---|---|---|
-| `PROTON_UID` | `sync`, `list` | User ID (paired with `PROTON_REFRESH_TOKEN`) |
-| `PROTON_REFRESH_TOKEN` | `sync`, `list` | Refresh token (paired with `PROTON_UID`) |
-| `PROTON_ACCESS_TOKEN` | `sync`, `list` | Short-lived access token (paired with `PROTON_UID`), used as is and never refreshed or saved. Tried first; if Proton rejects it, the other sources are tried |
-| `PROTON_USERNAME` | `login`, `sync`, `list` | Proton account username (prompted by `login` if unset) |
-| `PROTON_PASSWORD` | `login`, `sync`, `list` | Proton account password (prompted by `login` if unset) |
-| `PROTON_CREDENTIALS_FILE` | all | Override the credentials file path |
+| `PROTON_USERNAME` | `login` | Proton account username (prompted if unset) |
+| `PROTON_PASSWORD` | `login` | Proton account password (prompted if unset) |
+| `PROTON_CREDENTIALS_FILE` | all | Keep sessions in this file instead of the keyring |
+| `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `sync`, `list` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
 
-> The CLI never prints credentials, except when you ask for them with `login --print-secrets`. Otherwise tokens live only in the credentials file (mode `0600`) and in memory.
+> The CLI never prints credentials.
 
 ## Use as a Go library
 
@@ -188,113 +170,9 @@ func main() {
 |---|---|
 | `pkg/api` | HTTP client scoped to `/mail/v4/filters` — list, create, update, delete, validate |
 | `pkg/auth` | SRP login, two-factor codes and token refresh |
-| `pkg/credentials` | Load/save persistent session tokens to a local file |
+| `pkg/credentials` | Session storage per profile: system keyring, or a JSON file |
 | `pkg/sieve` | Load `.sieve` files from a directory |
 | `pkg/syncer` | Reconciliation engine — diffs local vs remote and applies changes |
-
-## GitHub Action
-
-This repository is also a reusable GitHub Action. It installs the CLI, logs in and runs the requested command.
-
-### With 2FA: token-based auth (private repositories only)
-
-Run `proton-filter-cli login --print-secrets` and set the two secrets it prints, then:
-
-```yaml
-concurrency: proton-sync # refresh tokens work only once, so never run two at a time
-
-steps:
-  - uses: johnforeland/proton-filter-cli@v0.1.0
-    with:
-      proton-uid: ${{ secrets.PROTON_UID }}
-      proton-refresh-token: ${{ secrets.PROTON_REFRESH_TOKEN }}
-      cache-credentials: true
-      filters-dir: ./filters
-```
-
-Each run saves the rotated token in the Actions cache for the next one. GitHub removes caches that go unused for 7 days. If that happens or the session expires, the run fails: run `login --print-secrets` again and update both secrets.
-
-### Without 2FA: username and password
-
-```yaml
-- uses: johnforeland/proton-filter-cli@v0.1.0
-  with:
-    proton-username: ${{ secrets.PROTON_USERNAME }}
-    proton-password: ${{ secrets.PROTON_PASSWORD }}
-    filters-dir: ./filters
-```
-
-### Action inputs
-
-| Input | Default | Description |
-|---|---|---|
-| `command` | `sync` | CLI command: `sync` or `list` |
-| `filters-dir` | `./filters` | Directory containing `.sieve` files |
-| `dry-run` | `false` | Preview changes without applying |
-| `delete` | `false` | Delete server filters that have no local file |
-| `cache-credentials` | `false` | Keep the rotated token in the Actions cache. Refused in public repositories |
-| `proton-uid` | | Proton UID (paired with `proton-refresh-token`) |
-| `proton-refresh-token` | | Proton refresh token (needs `cache-credentials`) |
-| `proton-access-token` | | Short-lived access token (paired with `proton-uid`); never refreshed or cached. For CI tests |
-| `proton-username` | | Proton username (not for accounts with 2FA) |
-| `proton-password` | | Proton password (not for accounts with 2FA) |
-
-### Security
-
-- The ref in `uses:` decides both the action and the CLI, which is built from that same commit. Pin a release tag such as `@v0.1.0`, or for the strictest pin a full commit SHA (`@<sha> # v0.1.0`), rather than `@main`.
-- The refresh token gives full access to your Proton account, and pull requests from forks can read a public repository's cache. The action therefore refuses `cache-credentials` unless the repository is private.
-- In a private repository, anyone who can run workflows can read the cache.
-- Secret inputs and cached tokens are masked in logs.
-
-## CI/CD
-
-### Recommended: use the GitHub Action
-
-```yaml
-name: Sync Proton Filters
-
-on:
-  push:
-    branches: [main]
-    paths: ["filters/**"]
-  workflow_dispatch:
-
-jobs:
-  sync:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: johnforeland/proton-filter-cli@v0.1.0
-        with:
-          proton-username: ${{ secrets.PROTON_USERNAME }}
-          proton-password: ${{ secrets.PROTON_PASSWORD }}
-```
-
-The action handles Go installation, token rotation, and caching automatically.
-
-### Alternative: direct `go install`
-
-If you prefer not to use the action, install the CLI manually and pass credentials via env vars:
-
-```yaml
-steps:
-  - uses: actions/checkout@v7
-
-  - uses: actions/setup-go@v7
-    with:
-      go-version: "1.26"
-
-  - run: go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter-cli@latest
-
-  - run: proton-filter-cli sync --filters-dir ./filters
-    env:
-      PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
-      PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
-```
-
-> With direct `go install`, the CLI still persists rotated tokens to the credentials cache file. Set `PROTON_CREDENTIALS_FILE` to control where tokens are stored. If you only provide username + password, each run does an SRP login but caches the session for subsequent runs.
 
 ## Sieve support
 
@@ -309,7 +187,7 @@ Proton Mail does not offer OAuth scopes or limited-scope API tokens. Any authent
 This tool mitigates the risk in two ways:
 
 1. **Application-level scope enforcement** — `api.Client` only exposes five methods: `ListFilters`, `CreateFilter`, `UpdateFilter`, `DeleteFilter`, `ValidateSieve`. There is no code path that reads mail, accesses contacts, calendar, Drive, or performs any other operation.
-2. **No password needed in CI** — private repositories can use a `UID` + `RefreshToken` pair instead of your password. They can be revoked by logging out all sessions from [account.proton.me/security](https://account.proton.me/security).
+2. **No password stored** — only a session (account ID and refresh token) is kept, in the system keyring. Revoke it by logging out the session at [account.proton.me/security](https://account.proton.me/security).
 
 For maximum isolation, consider using a dedicated Proton account used solely for filter management.
 
@@ -325,14 +203,14 @@ After cloning, run once to install local git hooks:
 make setup
 ```
 
-The `pre-push` hook also gives CI a token for a Proton test account (no 2FA), so pull requests can dry-run `./examples` against it. Put its login in a gitignored `.env`:
+The `pre-push` hook also gives CI a token for a Proton test account (no 2FA), so pull requests can test against it. Put its login, and nothing else, in a gitignored `.env`:
 
 ```bash
 PROTON_TEST_USERNAME=...
 PROTON_TEST_PASSWORD=...
 ```
 
-On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI has three jobs: **Build** (build, vet, govulncheck), **Test** (offline tests) and **Integration**, which runs only on your own pull requests, not Dependabot's or forks'. Integration dry-runs the action with that token, then runs `cmd/proton-filter-cli/live_test.go` on the test account, which must be used only for this. It sets up each situation sync can meet and checks that a dry run plans the right change, sends no write request (a guard refuses them before they leave) and leaves every filter exactly as it was. Then it creates, updates and deletes a filter for real. With a fresh token, GitHub's runners don't log in, which is where Proton asks for a CAPTCHA. If the token has expired (say, when you re-run CI later), they fall back to logging in with the `PROTON_TEST_USERNAME` and `PROTON_TEST_PASSWORD` repository secrets, which may meet a CAPTCHA. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. `login` does the same. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
+On push, the hook refreshes the test session, which it keeps in the `test` keyring profile and never in `default` (logging in only when it has expired). It saves the new refresh token there and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI has three jobs: **Build** (build, vet, govulncheck), **Test** (offline tests) and **Integration**, which runs only on your own pull requests, not Dependabot's or forks'. Integration runs `cmd/proton-filter-cli/live_test.go` on the test account, which must be used only for this. It sets up each situation sync can meet and checks that a dry run plans the right change, sends no write request (a guard refuses them before they leave) and leaves every filter exactly as it was. Then it creates, updates and deletes a filter for real. With a fresh token, GitHub's runners don't log in, which is where Proton asks for a CAPTCHA. If the token has expired (say, when you re-run CI later), they fall back to logging in with the `PROTON_TEST_USERNAME` and `PROTON_TEST_PASSWORD` repository secrets, which may meet a CAPTCHA. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
 
 ### Branch naming
 

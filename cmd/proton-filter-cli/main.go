@@ -32,7 +32,9 @@ func main() {
 	case "sync":
 		os.Exit(runSync(os.Args[2:]))
 	case "list":
-		os.Exit(runList())
+		os.Exit(runList(os.Args[2:]))
+	case "help", "-h", "--help":
+		printUsage()
 	default:
 		fmt.Fprintf(os.Stderr, "error: unknown command %q\n\n", os.Args[1])
 		printUsage()
@@ -46,62 +48,79 @@ func printUsage() {
 Usage:
   proton-filter-cli login [flags]         Log in and save the session
   proton-filter-cli sync [flags]          Sync local filters to Proton Mail
-  proton-filter-cli list                  Print current server-side filters
+  proton-filter-cli list [flags]          Print current server-side filters
 
-Login flags:
-  --print-secrets       Print 'gh secret set' commands for a new CI session
-                        instead of saving it on this machine
+Flags for every command:
+  --profile <name>            Session to use (default: default). Each profile
+                              is a separate keyring entry, so accounts can't
+                              be mixed up
+  --credentials-file <path>   Keep sessions in this JSON file instead of the
+                              system keyring (also PROTON_CREDENTIALS_FILE)
 
 Sync flags:
   --delete              Delete server filters that have no local file
   --dry-run             Show planned changes without applying them
   --filters-dir <path>  Directory containing .sieve files (default: ./filters)
 
-The login command prompts for username, password and, if the account uses
-one, a two-factor code. Password input is hidden. Set PROTON_USERNAME and/or PROTON_PASSWORD
-environment variables to skip the prompts (e.g. for scripted use).
+'login' prompts for username, password and, if the account uses one, a
+two-factor code; set PROTON_USERNAME and PROTON_PASSWORD to skip the first
+two. It saves the session to the profile. 'sync' and 'list' use that
+session and save each rotated token before going on.
 
-Environment variables:
-  For login (optional — prompted interactively if unset):
-    PROTON_USERNAME      Proton account username or email
-    PROTON_PASSWORD      Proton account password
-
-  For sync / list (cascade — each source is tried in order; failures
-  fall through to the next):
-    0. PROTON_UID + PROTON_ACCESS_TOKEN   — a short-lived access token,
-                                            used as is: no refresh, nothing
-                                            saved
-    1. Credentials cache file             — written by 'login' or by any
-                                            successful auth; auto-updated
-                                            on every token refresh
-    2. PROTON_UID + PROTON_REFRESH_TOKEN  — from env; on success the
-                                            rotated token is saved to the
-                                            cache for future runs
-    3. PROTON_USERNAME + PROTON_PASSWORD  — SRP login; session is saved
-                                            to the cache automatically; not
-                                            possible for accounts with 2FA
-
-  PROTON_CREDENTIALS_FILE  Override credentials file path
-                           (default: proton-filter-cli/credentials.json in
-                           ~/Library/Application Support on macOS, or in
-                           $XDG_CONFIG_HOME or ~/.config on Linux)
-
-Proton rotates the refresh token on every use. Rotated tokens are always
-persisted to the credentials cache file, regardless of the original auth
-source, so subsequent runs work without intervention.
-
-The 'login' command is intended for interactive (human) use only.
-In CI, set PROTON_UID + PROTON_REFRESH_TOKEN (or PROTON_USERNAME +
-PROTON_PASSWORD as a fallback) — the tool will authenticate and cache
-tokens automatically.`)
+PROTON_UID + PROTON_ACCESS_TOKEN use a short-lived access token instead of a
+profile, for automated tests. Nothing is refreshed or saved, and it can't be
+combined with --profile.`)
 }
+
+// commonFlags adds --profile and --credentials-file to a command.
+type commonFlags struct {
+	profile string
+	file    string
+	set     map[string]bool
+}
+
+func newFlagSet(name string) (*flag.FlagSet, *commonFlags) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	c := &commonFlags{}
+	fs.StringVar(&c.profile, "profile", credentials.DefaultProfile, "session profile")
+	fs.StringVar(&c.file, "credentials-file", "", "keep sessions in this JSON file instead of the system keyring")
+	return fs, c
+}
+
+// parse parses args and checks the common flags.
+func (c *commonFlags) parse(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	c.set = map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { c.set[f.Name] = true })
+	if c.file == "" {
+		c.file = os.Getenv("PROTON_CREDENTIALS_FILE")
+	}
+	return credentials.CheckProfile(c.profile)
+}
+
+// store returns where sessions are kept: the system keyring, or a file only
+// when one was asked for.
+func (c *commonFlags) store() credentials.Store {
+	if c.file != "" {
+		return credentials.File{Path: c.file}
+	}
+	return newKeyring()
+}
+
+// newKeyring is a variable so tests can use a fake store.
+var newKeyring = func() credentials.Store { return credentials.Keyring{} }
 
 // ---- login ----
 
 func runLogin(args []string) int {
-	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	printSecrets := fs.Bool("print-secrets", false, "print 'gh secret set' commands for a new CI session instead of saving it")
-	if err := fs.Parse(args); err != nil {
+	fs, common := newFlagSet("login")
+	if err := common.parse(fs, args); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -141,32 +160,12 @@ func runLogin(args []string) int {
 		return 1
 	}
 
-	if *printSecrets {
-		// Refresh tokens are single-use, so a session shared by this machine
-		// and CI would break whichever of them refreshes second.
-		fmt.Fprintln(os.Stderr, "Login successful. This session is for CI only and was not saved on this machine.")
-		fmt.Fprintln(os.Stderr, "Run these in the repository that syncs your filters. They contain secrets:")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Printf("gh secret set PROTON_UID --body %q\ngh secret set PROTON_REFRESH_TOKEN --body %q\n", creds.UID, creds.RefreshToken)
-		return 0
-	}
-
-	credsPath, err := credentialsPath()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	store := common.store()
+	if err := store.Save(common.profile, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken}); err != nil {
+		fmt.Fprintf(os.Stderr, "error: saving the session: %v\n", err)
 		return 1
 	}
-	if err := credentials.Save(credsPath, &credentials.Credentials{
-		UID:          creds.UID,
-		RefreshToken: creds.RefreshToken,
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "error: saving credentials: %v\n", err)
-		return 1
-	}
-
-	fmt.Fprintln(os.Stderr, "Login successful.")
-	fmt.Fprintf(os.Stderr, "Credentials saved to %s\n", credsPath)
-	fmt.Fprintln(os.Stderr, "Subsequent sync / list calls will use this file automatically.")
+	fmt.Fprintf(os.Stderr, "Login successful. Session saved to %s.\n", store.Describe(common.profile))
 	return 0
 }
 
@@ -195,11 +194,12 @@ func promptTOTP() (string, error) {
 // ---- sync ----
 
 func runSync(args []string) int {
-	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
+	fs, common := newFlagSet("sync")
 	dryRun := fs.Bool("dry-run", false, "print planned changes without applying them")
 	del := fs.Bool("delete", false, "delete server filters that have no local file")
 	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
-	if err := fs.Parse(args); err != nil {
+	if err := common.parse(fs, args); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -217,7 +217,7 @@ func runSync(args []string) int {
 		return 1
 	}
 
-	client, ok := buildClient()
+	client, ok := buildClient(common)
 	if !ok {
 		return 1
 	}
@@ -247,8 +247,13 @@ func runSync(args []string) int {
 
 // ---- list ----
 
-func runList() int {
-	client, ok := buildClient()
+func runList(args []string) int {
+	fs, common := newFlagSet("list")
+	if err := common.parse(fs, args); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	client, ok := buildClient(common)
 	if !ok {
 		return 1
 	}
@@ -280,163 +285,71 @@ func runList() int {
 
 // ---- helpers ----
 
-// buildClient returns a configured API client.
+// buildClient returns an API client for the chosen session:
 //
-// Authentication is attempted as a cascade — each source is tried in order,
-// and failures at one level fall through to the next:
-//
-//  0. PROTON_UID + PROTON_ACCESS_TOKEN env vars, used as is. Nothing is
-//     refreshed or saved; if Proton rejects it, the next source is tried.
-//  1. Credentials cache file (written by previous runs or by 'login').
-//  2. PROTON_UID + PROTON_REFRESH_TOKEN env vars.
-//  3. PROTON_USERNAME + PROTON_PASSWORD env vars (SRP login).
-//
-// Rotated tokens are always persisted to the credentials cache file so that
-// subsequent runs work automatically, regardless of which source was used.
+//   - PROTON_UID + PROTON_ACCESS_TOKEN, when set and --profile is not: the
+//     access token is used as is. Nothing is refreshed or saved, and no
+//     profile is read, so a test run can never fall back to a real account.
+//   - Otherwise the profile's saved session. Its refresh token is used once
+//     to get an access token, and the rotated token is saved before any other
+//     request. If saving fails, the command stops: Proton has already spent
+//     the old token.
 //
 // Sensitive values are never written to stdout or stderr.
-func buildClient() (*api.Client, bool) {
-	envUID := os.Getenv("PROTON_UID")
-	if envAccess := os.Getenv("PROTON_ACCESS_TOKEN"); envAccess != "" {
+func buildClient(common *commonFlags) (*api.Client, bool) {
+	envUID, envAccess := os.Getenv("PROTON_UID"), os.Getenv("PROTON_ACCESS_TOKEN")
+	if envAccess != "" {
+		if common.set["profile"] || common.set["credentials-file"] {
+			fmt.Fprintln(os.Stderr, "error: PROTON_ACCESS_TOKEN can't be combined with --profile or --credentials-file; unset it to use a profile")
+			return nil, false
+		}
 		if envUID == "" {
 			fmt.Fprintln(os.Stderr, "error: PROTON_ACCESS_TOKEN needs PROTON_UID")
 			return nil, false
 		}
-		client := api.New(apiBase, envUID, envAccess, func() (string, error) {
+		fmt.Fprintln(os.Stderr, "Using PROTON_ACCESS_TOKEN, not a saved profile.")
+		return api.New(apiBase, envUID, envAccess, func() (string, error) {
 			return "", errAccessTokenExpired
-		})
-		// Check it now, so an expired token can fall back to the sources below.
-		_, err := client.ListFilters()
-		if !errors.Is(err, errAccessTokenExpired) {
-			return client, true
-		}
-		fmt.Fprintln(os.Stderr, "warning: PROTON_ACCESS_TOKEN was rejected, trying next auth source")
-	}
-	envRefresh := os.Getenv("PROTON_REFRESH_TOKEN")
-	username := os.Getenv("PROTON_USERNAME")
-	password := os.Getenv("PROTON_PASSWORD")
-
-	credsPath, pathErr := credentialsPath()
-
-	var (
-		uid            string
-		accessToken    string
-		currentRefresh string
-		authenticated  bool
-	)
-
-	// --- Source 1: credentials cache file ---
-	if pathErr == nil && fileExists(credsPath) {
-		stored, err := credentials.Load(credsPath)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: loading cached credentials: %v\n", err)
-		}
-		if stored != nil {
-			access, refresh, err := auth.RefreshTokens(apiBase, stored.UID, stored.RefreshToken)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "warning: cached token refresh failed, trying next auth source: %v\n", err)
-			} else {
-				uid = stored.UID
-				accessToken = access
-				currentRefresh = refresh
-				authenticated = true
-				// Persist the rotated token immediately so a later crash
-				// doesn't leave us with an invalidated token on disk.
-				if saveErr := credentials.Save(credsPath, &credentials.Credentials{UID: uid, RefreshToken: currentRefresh}); saveErr != nil {
-					fmt.Fprintf(os.Stderr, "warning: saving rotated credentials: %v\n", saveErr)
-				}
-			}
-		}
+		}), true
 	}
 
-	// --- Source 2: PROTON_UID + PROTON_REFRESH_TOKEN env vars ---
-	if !authenticated && envUID != "" && envRefresh != "" {
-		access, refresh, err := auth.RefreshTokens(apiBase, envUID, envRefresh)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: env-var token refresh failed, trying next auth source: %v\n", err)
-		} else {
-			uid = envUID
-			accessToken = access
-			currentRefresh = refresh
-			authenticated = true
-			// Persist to cache so future runs don't need the env vars.
-			if pathErr == nil {
-				if saveErr := credentials.Save(credsPath, &credentials.Credentials{UID: uid, RefreshToken: currentRefresh}); saveErr != nil {
-					fmt.Fprintf(os.Stderr, "warning: saving credentials from env tokens: %v\n", saveErr)
-				}
-			}
-		}
+	store := common.store()
+	stored, err := store.Load(common.profile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: loading the session: %v\n", err)
+		return nil, false
 	}
-
-	// --- Source 3: PROTON_USERNAME + PROTON_PASSWORD (SRP login) ---
-	if !authenticated && username != "" && password != "" {
-		creds, err := auth.Login(apiBase, username, []byte(password))
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
-			return nil, false
-		}
-		uid = creds.UID
-		accessToken = creds.AccessToken
-		currentRefresh = creds.RefreshToken
-		authenticated = true
-		// Persist session so the next run can use the cache.
-		if pathErr == nil {
-			if saveErr := credentials.Save(credsPath, &credentials.Credentials{UID: uid, RefreshToken: currentRefresh}); saveErr != nil {
-				fmt.Fprintf(os.Stderr, "warning: saving credentials from login: %v\n", saveErr)
-			}
-		}
-	}
-
-	if !authenticated {
-		fmt.Fprintln(os.Stderr, `error: not authenticated
-
-Supply credentials using one of these methods:
-
-  • Set PROTON_UID and PROTON_REFRESH_TOKEN environment variables
-    (recommended for CI — rotate after each use).
-
-  • Set PROTON_USERNAME and PROTON_PASSWORD environment variables
-    (SRP login will run automatically; not for accounts with 2FA).
-
-  • Run 'proton-filter-cli login' interactively to create a
-    cached session (for local development only).`)
+	if stored == nil {
+		fmt.Fprintf(os.Stderr, "error: no session for profile %q in %s; run 'proton-filter-cli login --profile %s'\n",
+			common.profile, store.Describe(common.profile), common.profile)
 		return nil, false
 	}
 
-	client := api.New(apiBase, uid, accessToken, func() (string, error) {
-		newAccess, rotatedRefresh, err := auth.RefreshTokens(apiBase, uid, currentRefresh)
+	uid, current := stored.UID, stored.RefreshToken
+	refresh := func() (string, error) {
+		access, rotated, err := auth.RefreshTokens(apiBase, uid, current)
 		if err != nil {
 			return "", err
 		}
-		currentRefresh = rotatedRefresh
-		// Always persist the rotated token to the cache file.
-		if pathErr == nil {
-			if saveErr := credentials.Save(credsPath, &credentials.Credentials{UID: uid, RefreshToken: currentRefresh}); saveErr != nil {
-				fmt.Fprintf(os.Stderr, "warning: failed to persist rotated credentials: %v\n", saveErr)
-			}
+		if err := store.Save(common.profile, &credentials.Credentials{UID: uid, RefreshToken: rotated}); err != nil {
+			return "", fmt.Errorf("saving the rotated session failed, so it is lost; run 'login --profile %s' again: %w", common.profile, err)
 		}
-		return newAccess, nil
-	})
-	return client, true
+		current = rotated
+		return access, nil
+	}
+
+	access, err := refresh()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: session for profile %q: %v\n", common.profile, err)
+		fmt.Fprintf(os.Stderr, "If it has expired, run 'proton-filter-cli login --profile %s'.\n", common.profile)
+		return nil, false
+	}
+	return api.New(apiBase, uid, access, refresh), true
 }
 
 // errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,
 // which has no refresh token to renew it.
 var errAccessTokenExpired = errors.New("PROTON_ACCESS_TOKEN was rejected (expired or revoked); get a new one")
-
-// credentialsPath returns the configured credentials file path, honoring the
-// PROTON_CREDENTIALS_FILE override.
-func credentialsPath() (string, error) {
-	if p := os.Getenv("PROTON_CREDENTIALS_FILE"); p != "" {
-		return p, nil
-	}
-	return credentials.DefaultPath()
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
 
 func printChanges(result *syncer.Result, dryRun bool) {
 	if len(result.Changes) == 0 {

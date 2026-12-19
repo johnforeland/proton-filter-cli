@@ -143,13 +143,10 @@ func newLive(t *testing.T) *live {
 	uid, access := liveSession(t)
 	l := &live{t: t, parent: t, guard: installGuard(t), client: api.New(api.DefaultAPIBase, uid, access, nil)}
 
-	// runSync reads these: only the access token, nothing saved here.
-	for _, name := range []string{"PROTON_REFRESH_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD"} {
-		t.Setenv(name, "")
-	}
+	// runSync uses only this access token: no profile is read or saved.
+	t.Setenv("PROTON_CREDENTIALS_FILE", "")
 	t.Setenv("PROTON_UID", uid)
 	t.Setenv("PROTON_ACCESS_TOKEN", access)
-	t.Setenv("PROTON_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "credentials.json"))
 
 	run := os.Getenv("GITHUB_RUN_ID")
 	if run == "" {

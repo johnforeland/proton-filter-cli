@@ -30,8 +30,7 @@ const codeHumanVerification = 9001
 // ErrTwoFactorRequired is returned when the account needs a two-factor code
 // and there is no way to ask for one.
 var ErrTwoFactorRequired = errors.New(
-	"this account uses two-factor authentication: run 'proton-filter-cli login' in a terminal, " +
-		"or supply PROTON_UID and PROTON_REFRESH_TOKEN from a previous login")
+	"this account uses two-factor authentication: run 'proton-filter-cli login' in a terminal")
 
 // TOTPFunc returns the current two-factor code for the account.
 type TOTPFunc func() (string, error)
