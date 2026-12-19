@@ -222,14 +222,14 @@ After cloning, run once to install local git hooks:
 make setup
 ```
 
-`make test-session` gives CI a token for a Proton test account (no 2FA), so pull requests can test against it. Put its login, and nothing else, in a gitignored `.env`:
+The `pre-push` hook also gives CI a token for a Proton test account (no 2FA), so pull requests can test against it. Put its login, and nothing else, in a gitignored `.env`:
 
 ```bash
 PROTON_TEST_USERNAME=...
 PROTON_TEST_PASSWORD=...
 ```
 
-It refreshes the test session, which it keeps in the `test` keyring profile and never in `default` (logging in only when it has expired). It saves the new refresh token there and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI has three jobs: **Build** (build, vet, govulncheck), **Test** (offline tests) and **Integration**, which runs only on your own pull requests, not Dependabot's or forks'. Integration runs `cmd/proton-filter-cli/live_test.go` on the test account, which must be used only for this. It sets up each situation sync can meet and checks that a dry run plans the right change, sends no write request (a guard refuses them before they leave) and leaves every filter exactly as it was. Then it creates, updates and deletes a filter for real. With a fresh token, GitHub's runners don't log in, which is where Proton asks for a CAPTCHA. If the token has expired (say, when you re-run CI later), they fall back to logging in with the `PROTON_TEST_USERNAME` and `PROTON_TEST_PASSWORD` repository secrets, which may meet a CAPTCHA. If Proton asks your own login for a CAPTCHA, it prints a link: solve it in the browser and press Enter. The refresh token never leaves your machine. Run it before pushing when you want CI to use a fresh token; without one, CI logs in with the username and password. Without those secrets, Integration skips.
+On push, the hook refreshes the test session, which it keeps in the `test` keyring profile and never in `default` (logging in only when it has expired). It saves the new refresh token there and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI has three jobs: **Build** (build, vet, govulncheck), **Test** (offline tests) and **Integration**, which runs only on your own pull requests, not Dependabot's or forks'. Integration runs `cmd/proton-filter-cli/live_test.go` on the test account, which must be used only for this. It sets up each situation sync can meet and checks that a dry run plans the right change, sends no write request (a guard refuses them before they leave) and leaves every filter exactly as it was. Then it creates, updates and deletes a filter for real. With a fresh token, GitHub's runners don't log in, which is where Proton asks for a CAPTCHA. If the token has expired (say, when you re-run CI later), they fall back to logging in with the `PROTON_TEST_USERNAME` and `PROTON_TEST_PASSWORD` repository secrets, which may meet a CAPTCHA. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
 
 ### Branch naming
 
