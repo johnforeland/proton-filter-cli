@@ -277,6 +277,9 @@ func TestFlags(t *testing.T) {
 		{"extra"},
 		{"--unknown"},
 	} {
+		if exit := runCheck(args); exit != 1 {
+			t.Errorf("check %v: exit = %d, want 1", args, exit)
+		}
 		if exit := runList(args); exit != 1 {
 			t.Errorf("list %v: exit = %d, want 1", args, exit)
 		}
@@ -331,4 +334,52 @@ func writeFilters(t *testing.T, names ...string) string {
 		}
 	}
 	return dir
+}
+
+func TestCheck_Command(t *testing.T) {
+	setup(t, &fakeAPI{})
+	good := writeFilters(t, "a", "b")
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, "x.sieve"), []byte("require \"envelope\";\nkeep;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"--filters-dir", good}, 0},
+		{[]string{"--filters-dir", good, "--profile", "test"}, 0},
+		{[]string{"--filters-dir", bad}, 1},
+		{[]string{"--filters-dir", t.TempDir()}, 1},
+		{[]string{"--filters-dir", filepath.Join(good, "missing")}, 1},
+	} {
+		if exit := runCheck(tt.args); exit != tt.want {
+			t.Errorf("check %v: exit = %d, want %d", tt.args, exit, tt.want)
+		}
+	}
+}
+
+// sync checks offline before it logs in, so a bad script spends no token.
+func TestSync_ChecksBeforeLoggingIn(t *testing.T) {
+	f := &fakeAPI{validRefresh: "token"}
+	setup(t, f)
+	save(t, credentials.Keyring{}, "default", "uid", "token")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "x.sieve"), []byte("frobnicate;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if exit := runSync([]string{"--dry-run", "--filters-dir", dir}); exit != 1 {
+		t.Errorf("exit = %d, want 1", exit)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("calls = %v, want none", f.calls)
+	}
+
+	if exit := runSync([]string{"--dry-run", "--skip-local-check", "--filters-dir", dir}); exit != 0 {
+		t.Errorf("--skip-local-check: exit = %d, want 0", exit)
+	}
+	if len(f.refreshes()) != 1 {
+		t.Errorf("--skip-local-check: refreshes = %v, want one", f.refreshes())
+	}
 }
