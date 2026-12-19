@@ -29,6 +29,10 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # The live test empties the test account, so runs take turns.
+    concurrency:
+      group: proton-test-account
+      cancel-in-progress: false
     env:
       # Set by the pre-push hook (tools/test-session). Empty for forks and
       # Dependabot, which get no secrets.
@@ -67,8 +71,9 @@ jobs:
           proton-uid: ${{ secrets.PROTON_TEST_UID }}
           proton-access-token: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
 
-      # Creates, updates and deletes a filter named for this run, and leaves
-      # every other filter on the test account alone.
+      # Empties the test account (the free plan allows one active filter),
+      # then creates, updates, validates and deletes a filter, and leaves the
+      # account empty.
       - name: Create, update and delete a filter on the test account
         if: github.event_name == 'pull_request' && env.HAS_TEST_TOKEN == 'true'
         env:

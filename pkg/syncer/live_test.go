@@ -5,21 +5,20 @@
 //
 //	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./pkg/syncer/
 //
-// It only touches filters named with its own run prefix and deletes them at
-// the end, so other filters on the account and concurrent runs are left alone.
+// The account must be one used only for tests: the test starts by deleting
+// every filter on it, because Proton's free plan allows one active filter.
 package syncer
 
 import (
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 )
 
-func TestLive_CreateUpdateDelete(t *testing.T) {
+func TestLive_FilterLifecycle(t *testing.T) {
 	uid, access := os.Getenv("PROTON_UID"), os.Getenv("PROTON_ACCESS_TOKEN")
 	if uid == "" || access == "" {
 		t.Skip("PROTON_UID and PROTON_ACCESS_TOKEN are not set")
@@ -30,49 +29,82 @@ func TestLive_CreateUpdateDelete(t *testing.T) {
 	if run == "" {
 		run = fmt.Sprint(time.Now().Unix())
 	}
-	prefix := "ci-" + run + "-"
-	name := prefix + "flag"
-	t.Cleanup(func() { deletePrefixed(t, client, prefix) })
-
+	name := "ci-" + run
 	script := func(subject string) string {
 		return fmt.Sprintf("require [\"imap4flags\"];\n\nif header :contains \"subject\" %q {\n    addflag \"\\\\Seen\";\n}\n", subject)
 	}
 
-	// The account may hold other filters; only ours must change.
-	step := func(label, subject string, want Action) {
+	// 1. Start from an empty account, and leave it empty.
+	deleteAll(t, client)
+	t.Cleanup(func() { deleteAll(t, client) })
+
+	sync := func(step string, local map[string]string, opts Options) *Result {
 		t.Helper()
-		result, err := Sync(map[string]string{name: script(subject)}, client, Options{})
+		result, err := Sync(local, client, opts)
 		if err != nil {
-			t.Fatalf("%s: %v", label, err)
+			t.Fatalf("%s: %v", step, err)
 		}
 		if len(result.Errors) > 0 {
-			t.Fatalf("%s: %v", label, result.Errors)
+			t.Fatalf("%s: %v", step, result.Errors)
 		}
-		for _, c := range result.Changes {
-			if c.Name == name {
-				if c.Action != want {
-					t.Fatalf("%s: %s was %s, want %s", label, name, c.Action, want)
-				}
-			} else if c.Action != ActionUnmanaged {
-				t.Fatalf("%s: touched another filter: %+v", label, c)
-			}
-		}
-		server := find(t, client, name)
-		if server == nil || server.Sieve != script(subject) {
-			t.Fatalf("%s: server has %+v, want the new script", label, server)
+		return result
+	}
+	expect := func(step string, result *Result, want Action) {
+		t.Helper()
+		if len(result.Changes) != 1 || result.Changes[0].Name != name || result.Changes[0].Action != want {
+			t.Fatalf("%s: changes = %+v, want one %s of %s", step, result.Changes, want, name)
 		}
 	}
+	onServer := func(step, wantScript string) api.Filter {
+		t.Helper()
+		f := find(t, client, name)
+		if f == nil {
+			t.Fatalf("%s: %s is not on the server", step, name)
+		}
+		if f.Sieve != wantScript {
+			t.Fatalf("%s: server script =\n%s\nwant\n%s", step, f.Sieve, wantScript)
+		}
+		if f.Status != api.StatusEnabled {
+			t.Fatalf("%s: status = %d, want enabled", step, f.Status)
+		}
+		return *f
+	}
 
-	step("create", prefix+"one", ActionCreate)
-	step("update", prefix+"two", ActionUpdate)
-	step("unchanged", prefix+"two", ActionSkip)
+	// 2. A dry run plans the create and changes nothing.
+	expect("dry run", sync("dry run", map[string]string{name: script("one")}, Options{DryRun: true}), ActionCreate)
+	if find(t, client, name) != nil {
+		t.Fatal("dry run: created the filter")
+	}
 
-	f := find(t, client, name)
-	if err := client.DeleteFilter(f.ID); err != nil {
+	// 3. Create.
+	expect("create", sync("create", map[string]string{name: script("one")}, Options{}), ActionCreate)
+	created := onServer("create", script("one"))
+
+	// 4. Update keeps the same filter.
+	expect("update", sync("update", map[string]string{name: script("two")}, Options{}), ActionUpdate)
+	if updated := onServer("update", script("two")); updated.ID != created.ID {
+		t.Fatalf("update: ID changed from %s to %s", created.ID, updated.ID)
+	}
+
+	// 5. Unchanged.
+	expect("unchanged", sync("unchanged", map[string]string{name: script("two")}, Options{}), ActionSkip)
+
+	// 6. Proton rejects a broken script before anything changes.
+	if _, err := Sync(map[string]string{name: "if header :contains {"}, client, Options{}); err == nil {
+		t.Fatal("invalid script: no error")
+	}
+	onServer("invalid script", script("two"))
+
+	// 7. Without --delete, a filter with no local file is kept.
+	expect("unmanaged", sync("unmanaged", map[string]string{}, Options{}), ActionUnmanaged)
+	onServer("unmanaged", script("two"))
+
+	// 8. Delete.
+	if err := client.DeleteFilter(created.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if find(t, client, name) != nil {
-		t.Fatal("filter still exists after delete")
+		t.Fatal("delete: filter is still on the server")
 	}
 }
 
@@ -90,17 +122,15 @@ func find(t *testing.T, client *api.Client, name string) *api.Filter {
 	return nil
 }
 
-func deletePrefixed(t *testing.T, client *api.Client, prefix string) {
+func deleteAll(t *testing.T, client *api.Client) {
+	t.Helper()
 	filters, err := client.ListFilters()
 	if err != nil {
-		t.Errorf("cleanup: list: %v", err)
-		return
+		t.Fatalf("list: %v", err)
 	}
 	for _, f := range filters {
-		if strings.HasPrefix(f.Name, prefix) {
-			if err := client.DeleteFilter(f.ID); err != nil {
-				t.Errorf("cleanup: delete %s: %v", f.Name, err)
-			}
+		if err := client.DeleteFilter(f.ID); err != nil {
+			t.Fatalf("delete %s: %v", f.Name, err)
 		}
 	}
 }
