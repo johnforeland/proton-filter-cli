@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +36,33 @@ var ErrTwoFactorRequired = errors.New(
 // TOTPFunc returns the current two-factor code for the account.
 type TOTPFunc func() (string, error)
 
+// VerifyFunc shows the person the CAPTCHA page at url and returns once they
+// have solved it there, or an error to give up.
+type VerifyFunc func(url string) error
+
+// HumanVerificationError is returned when Proton wants a CAPTCHA solved and
+// there is no VerifyFunc to ask for it.
+type HumanVerificationError struct {
+	What  string
+	URL   string
+	token string
+}
+
+func (e *HumanVerificationError) Error() string {
+	return fmt.Sprintf("%s: Proton asks for a CAPTCHA. Run 'proton-filter-cli login' in a terminal to solve it, "+
+		"or sign in at https://account.proton.me from the same network and try again", e.What)
+}
+
+// humanVerificationDetails is the Details object of a code 9001 response.
+type humanVerificationDetails struct {
+	HumanVerificationToken   string   `json:"HumanVerificationToken"`
+	HumanVerificationMethods []string `json:"HumanVerificationMethods"`
+	WebURL                   string   `json:"WebUrl"`
+}
+
+// verifyPage is where a CAPTCHA is solved when Proton sends no WebUrl.
+const verifyPage = "https://verify.proton.me/"
+
 // authInfoRequest is sent to POST /auth/v4/info.
 type authInfoRequest struct {
 	Username string `json:"Username"`
@@ -51,6 +80,7 @@ type authInfoResponse struct {
 	TwoFA           struct {
 		Enabled int `json:"Enabled"`
 	} `json:"2FA"`
+	Details *humanVerificationDetails `json:"Details"`
 }
 
 // authRequest is sent to POST /auth/v4.
@@ -73,6 +103,7 @@ type authAPIResponse struct {
 	TwoFA        struct {
 		Enabled int `json:"Enabled"`
 	} `json:"2FA"`
+	Details *humanVerificationDetails `json:"Details"`
 }
 
 // Credentials holds the tokens returned after a successful login.
@@ -93,19 +124,40 @@ func Login(apiBase, username string, password []byte) (*Credentials, error) {
 	return LoginWithTOTP(apiBase, username, password, nil)
 }
 
-// LoginWithTOTP performs a full SRP authentication against the Proton API and
-// returns session credentials. The password is consumed as bytes and zeroed on
-// return. totp is called only if the account requires a two-factor code.
+// LoginWithTOTP is LoginWithVerification without a way to solve a CAPTCHA:
+// when Proton asks for one it returns a *HumanVerificationError.
+func LoginWithTOTP(apiBase, username string, password []byte, totp TOTPFunc) (*Credentials, error) {
+	return LoginWithVerification(apiBase, username, password, totp, nil)
+}
+
+// LoginWithVerification performs a full SRP authentication against the Proton
+// API and returns session credentials. The password is consumed as bytes and
+// zeroed on return. totp is called only if the account requires a two-factor
+// code, and verify only if Proton asks for a CAPTCHA; the login is then tried
+// once more with the solved verification.
 //
 // Security note: the returned credentials grant broad account access.
 // This program only uses them to call /mail/v4/filters endpoints.
-func LoginWithTOTP(apiBase, username string, password []byte, totp TOTPFunc) (*Credentials, error) {
+func LoginWithVerification(apiBase, username string, password []byte, totp TOTPFunc, verify VerifyFunc) (*Credentials, error) {
 	defer zeroBytes(password)
 
+	creds, err := login(apiBase, username, password, totp, "")
+	var hv *HumanVerificationError
+	if verify == nil || !errors.As(err, &hv) || hv.token == "" {
+		return creds, err
+	}
+	if err := verify(hv.URL); err != nil {
+		return nil, err
+	}
+	return login(apiBase, username, password, totp, hv.token)
+}
+
+// login runs one SRP login. hvToken, when set, is a solved CAPTCHA token.
+func login(apiBase, username string, password []byte, totp TOTPFunc, hvToken string) (*Credentials, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	// Step 1 — request SRP challenge.
-	info, err := getAuthInfo(client, apiBase, username)
+	info, err := getAuthInfo(client, apiBase, username, hvToken)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +173,7 @@ func LoginWithTOTP(apiBase, username string, password []byte, totp TOTPFunc) (*C
 	}
 
 	// Step 3 — authenticate.
-	authResp, err := sendAuthRequest(client, apiBase, username, info.SRPSession, proofs)
+	authResp, err := sendAuthRequest(client, apiBase, username, info.SRPSession, proofs, hvToken)
 	if err != nil {
 		return nil, err
 	}
@@ -202,17 +254,24 @@ func completeTwoFactor(client *http.Client, apiBase string, creds *Credentials, 
 		return fmt.Errorf("decode two-factor response (HTTP %d): %w", resp.StatusCode, err)
 	}
 	if resp.StatusCode != http.StatusOK || (result.Code != 0 && result.Code != 1000) {
-		return responseError("two-factor authentication failed", resp.StatusCode, result.Code, result.Error)
+		return responseError("two-factor authentication failed", resp.StatusCode, result.Code, result.Error, nil)
 	}
 	return nil
 }
 
-// responseError describes a failed auth call, with advice when Proton asks for
-// a CAPTCHA, which this tool cannot show.
-func responseError(what string, status, code int, message string) error {
+// responseError describes a failed auth call. A CAPTCHA request becomes a
+// *HumanVerificationError that says where to solve it.
+func responseError(what string, status, code int, message string, details *humanVerificationDetails) error {
 	if code == codeHumanVerification {
-		return fmt.Errorf("%s: Proton asks for a CAPTCHA, which this tool cannot show; "+
-			"sign in at https://account.proton.me from the same network, then try again", what)
+		hv := &HumanVerificationError{What: what}
+		if details != nil && details.HumanVerificationToken != "" && slices.Contains(details.HumanVerificationMethods, "captcha") {
+			hv.token = details.HumanVerificationToken
+			hv.URL = verifyPage + "?methods=captcha&token=" + url.QueryEscape(hv.token)
+			if strings.HasPrefix(details.WebURL, verifyPage) {
+				hv.URL = details.WebURL
+			}
+		}
+		return hv
 	}
 	if message != "" {
 		return fmt.Errorf("%s (code %d): %s", what, code, message)
@@ -220,7 +279,7 @@ func responseError(what string, status, code int, message string) error {
 	return fmt.Errorf("%s: HTTP %d", what, status)
 }
 
-func getAuthInfo(client *http.Client, apiBase, username string) (*authInfoResponse, error) {
+func getAuthInfo(client *http.Client, apiBase, username, hvToken string) (*authInfoResponse, error) {
 	body, _ := json.Marshal(authInfoRequest{Username: username})
 	req, err := http.NewRequest(http.MethodPost, apiBase+"/auth/v4/info", bytes.NewReader(body))
 	if err != nil {
@@ -228,6 +287,7 @@ func getAuthInfo(client *http.Client, apiBase, username string) (*authInfoRespon
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	setHumanVerification(req, hvToken)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -245,7 +305,7 @@ func getAuthInfo(client *http.Client, apiBase, username string) (*authInfoRespon
 		return nil, fmt.Errorf("decode auth info: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK || (info.Code != 0 && info.Code != 1000) {
-		return nil, responseError("auth info failed", resp.StatusCode, info.Code, info.Error)
+		return nil, responseError("auth info failed", resp.StatusCode, info.Code, info.Error, info.Details)
 	}
 	return &info, nil
 }
@@ -254,6 +314,7 @@ func sendAuthRequest(
 	client *http.Client,
 	apiBase, username, srpSession string,
 	proofs *srp.Proofs,
+	hvToken string,
 ) (*authAPIResponse, error) {
 	reqBody := authRequest{
 		Username:        username,
@@ -269,6 +330,7 @@ func sendAuthRequest(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	setHumanVerification(req, hvToken)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -286,7 +348,7 @@ func sendAuthRequest(
 		return nil, fmt.Errorf("decode auth response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK || (authResp.Code != 0 && authResp.Code != 1000) {
-		return nil, responseError("authentication failed", resp.StatusCode, authResp.Code, authResp.Error)
+		return nil, responseError("authentication failed", resp.StatusCode, authResp.Code, authResp.Error, authResp.Details)
 	}
 
 	if authResp.AccessToken == "" || authResp.UID == "" {
@@ -294,6 +356,14 @@ func sendAuthRequest(
 	}
 
 	return &authResp, nil
+}
+
+// setHumanVerification adds a solved CAPTCHA token to a request.
+func setHumanVerification(req *http.Request, token string) {
+	if token != "" {
+		req.Header.Set("x-pm-human-verification-token-type", "captcha")
+		req.Header.Set("x-pm-human-verification-token", token)
+	}
 }
 
 // zeroBytes overwrites a byte slice with zeros to limit the lifetime of

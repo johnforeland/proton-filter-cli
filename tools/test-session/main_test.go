@@ -44,7 +44,9 @@ func captureSecrets(t *testing.T) map[string]string {
 	got := map[string]string{}
 	previous := setSecret
 	setSecret = func(name, value string) error { got[name] = value; return nil }
-	t.Cleanup(func() { setSecret = previous })
+	previousVerify := verify
+	verify = func(string) error { t.Error("asked for a CAPTCHA"); return nil }
+	t.Cleanup(func() { setSecret, verify = previous, previousVerify })
 	return got
 }
 

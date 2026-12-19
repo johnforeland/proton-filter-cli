@@ -69,7 +69,7 @@ func RefreshTokens(apiBase, uid, refreshToken string) (newAccessToken, newRefres
 		return "", "", fmt.Errorf("decode refresh response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK || (result.Code != 0 && result.Code != 1000) {
-		return "", "", responseError("token refresh failed", resp.StatusCode, result.Code, result.Error)
+		return "", "", responseError("token refresh failed", resp.StatusCode, result.Code, result.Error, nil)
 	}
 	if result.AccessToken == "" {
 		return "", "", fmt.Errorf("token refresh succeeded but no access token was returned")

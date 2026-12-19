@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -34,6 +35,7 @@ const (
 var (
 	apiBase   = api.DefaultAPIBase
 	setSecret = ghSecretSet
+	verify    = waitForCAPTCHA
 )
 
 func main() {
@@ -87,11 +89,24 @@ func session(env map[string]string) (uid, access, refresh string, err error) {
 	if username == "" || password == "" {
 		return "", "", "", fmt.Errorf(".env needs %s and %s", keyUsername, keyPassword)
 	}
-	creds, err := auth.Login(apiBase, username, []byte(password))
+	creds, err := auth.LoginWithVerification(apiBase, username, []byte(password), nil, verify)
 	if err != nil {
 		return "", "", "", fmt.Errorf("login: %w", err)
 	}
 	return creds.UID, creds.AccessToken, creds.RefreshToken, nil
+}
+
+// waitForCAPTCHA prints the CAPTCHA link and waits for Enter. git hooks get
+// the pushed refs on stdin, so it reads the terminal directly.
+func waitForCAPTCHA(url string) error {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
+	}
+	defer tty.Close()
+	fmt.Fprintf(os.Stderr, "test-session: Proton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", url)
+	_, err = bufio.NewReader(tty).ReadString('\n')
+	return err
 }
 
 // ghSecretSet stores a repository secret, passing the value on stdin so it

@@ -35,6 +35,10 @@ type fakeProton struct {
 	badProof     bool // return a wrong server proof
 	infoCode     int  // error code for /auth/v4/info
 	twoFAReached bool
+	// captcha makes /auth/v4/info ask for a CAPTCHA until it gets this
+	// token back in the human verification headers.
+	captcha    string
+	captchaHit int
 }
 
 func (f *fakeProton) start(t *testing.T) string {
@@ -62,7 +66,16 @@ func (f *fakeProton) start(t *testing.T) string {
 		_ = json.NewEncoder(w).Encode(body)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /auth/v4/info", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /auth/v4/info", func(w http.ResponseWriter, r *http.Request) {
+		if f.captcha != "" && (r.Header.Get("x-pm-human-verification-token") != f.captcha ||
+			r.Header.Get("x-pm-human-verification-token-type") != "captcha") {
+			f.captchaHit++
+			reply(w, http.StatusUnprocessableEntity, map[string]any{
+				"Code": 9001, "Error": "Human verification required",
+				"Details": map[string]any{"HumanVerificationToken": f.captcha, "HumanVerificationMethods": []string{"captcha", "email"}},
+			})
+			return
+		}
 		if f.infoCode != 0 {
 			reply(w, http.StatusUnprocessableEntity, map[string]any{"Code": f.infoCode, "Error": "refused"})
 			return
@@ -187,5 +200,46 @@ func TestLogin_ZeroesPassword(t *testing.T) {
 	}
 	if strings.Trim(string(pw), "\x00") != "" {
 		t.Error("password was not zeroed")
+	}
+}
+
+func TestLogin_CAPTCHA(t *testing.T) {
+	t.Parallel()
+	f := fakeProton{captcha: "hv token"}
+	var shown string
+	creds, err := LoginWithVerification(f.start(t), "user", []byte(testPassword), nil, func(url string) error {
+		shown = url
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.UID != "uid" {
+		t.Errorf("credentials = %+v", *creds)
+	}
+	if want := "https://verify.proton.me/?methods=captcha&token=hv+token"; shown != want {
+		t.Errorf("CAPTCHA link = %q, want %q", shown, want)
+	}
+	if f.captchaHit != 1 {
+		t.Errorf("asked for a CAPTCHA %d times, want 1", f.captchaHit)
+	}
+}
+
+func TestLogin_CAPTCHAWithoutPrompt(t *testing.T) {
+	t.Parallel()
+	f := fakeProton{captcha: "hv"}
+	_, err := LoginWithTOTP(f.start(t), "user", []byte(testPassword), nil)
+	var hv *HumanVerificationError
+	if !errors.As(err, &hv) || !strings.Contains(err.Error(), "CAPTCHA") {
+		t.Errorf("error = %v, want a HumanVerificationError", err)
+	}
+}
+
+func TestLogin_CAPTCHAGivenUp(t *testing.T) {
+	t.Parallel()
+	f := fakeProton{captcha: "hv"}
+	stop := errors.New("no terminal")
+	if _, err := LoginWithVerification(f.start(t), "user", []byte(testPassword), nil, func(string) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("error = %v, want %v", err, stop)
 	}
 }

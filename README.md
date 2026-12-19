@@ -332,7 +332,7 @@ PROTON_TEST_USERNAME=...
 PROTON_TEST_PASSWORD=...
 ```
 
-On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI dry-runs the action on the pull request with that token, so GitHub's runners never log in, which is where Proton asks for a CAPTCHA. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
+On push, the hook refreshes that test session (logging in only when it has expired), saves the new refresh token back to `.env`, and sets two repository secrets with `gh`: `PROTON_TEST_UID` and a short-lived `PROTON_TEST_ACCESS_TOKEN`. CI dry-runs the action on the pull request with that token, so GitHub's runners never log in, which is where Proton asks for a CAPTCHA. If Proton asks your own login for a CAPTCHA, the hook prints a link: solve it in the browser and press Enter. `login` does the same. The refresh token never leaves your machine. Without `.env`, the hook and CI skip this. Run it by hand with `make test-session`.
 
 ### Branch naming
 

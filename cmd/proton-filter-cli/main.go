@@ -135,7 +135,7 @@ func runLogin(args []string) int {
 
 	fmt.Fprintln(os.Stderr, "Connecting to Proton Mail and performing SRP authentication…")
 
-	creds, err := auth.LoginWithTOTP(apiBase, username, password, promptTOTP)
+	creds, err := auth.LoginWithVerification(apiBase, username, password, promptTOTP, waitForCAPTCHA)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
@@ -168,6 +168,19 @@ func runLogin(args []string) int {
 	fmt.Fprintf(os.Stderr, "Credentials saved to %s\n", credsPath)
 	fmt.Fprintln(os.Stderr, "Subsequent sync / list calls will use this file automatically.")
 	return 0
+}
+
+// waitForCAPTCHA prints the CAPTCHA link and waits for Enter. It reads
+// /dev/tty, which works even when stdin is not the terminal (as in git hooks).
+func waitForCAPTCHA(url string) error {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
+	}
+	defer tty.Close()
+	fmt.Fprintf(os.Stderr, "Proton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", url)
+	_, err = bufio.NewReader(tty).ReadString('\n')
+	return err
 }
 
 // promptTOTP asks for a two-factor code on the terminal.
