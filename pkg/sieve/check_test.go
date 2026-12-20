@@ -60,6 +60,24 @@ if anyof (address :domain :is "from" "example.com", header :contains "subject" "
 			wantPartial: []string{"spamtest"},
 		},
 		{
+			name: "Proton's generated spam guard: include and return",
+			script: `require ["include", "environment", "variables", "relational", "comparator-i;ascii-numeric", "spamtest"];
+require ["fileinto", "imap4flags"];
+if allof (environment :matches "vnd.proton.spam-threshold" "*", spamtest :value "ge" :comparator "i;ascii-numeric" "${1}") {
+    return;
+}
+if header :contains "subject" "invoice" {
+    fileinto "Receipts";
+}
+`,
+			wantPartial: []string{"include", "spamtest"},
+		},
+		{
+			name:        "include with a bad extension still fails",
+			script:      "require [\"include\", \"envelope\"];\nkeep;\n",
+			wantProblem: "extension \"envelope\"",
+		},
+		{
 			name:        "spamtest with a bad extension still fails",
 			script:      "require [\"spamtest\", \"copy\"];\nkeep;\n",
 			wantProblem: "extension \"copy\"",
