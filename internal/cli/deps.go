@@ -2,10 +2,12 @@ package cli
 
 import (
 	"io"
+	"net/http"
 	"os"
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/internal/update"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
@@ -17,6 +19,10 @@ import (
 // at a local server or fix the time. It also holds the run's own state.
 type deps struct {
 	apiBase     string // Proton's API address
+	githubBase  string // GitHub's API address, for update
+	version     string // this build's release version, or "dev"
+	exePath     func() (string, error)
+	httpClient  *http.Client
 	appDir      func() (string, error)
 	newKeyring  func() credentials.Store
 	loginWithQR func(apiBase string, show auth.ShowCodeFunc) (*auth.Credentials, error)
@@ -42,6 +48,10 @@ type deps struct {
 func defaultDeps() deps {
 	return deps{
 		apiBase:       api.DefaultAPIBase,
+		githubBase:    update.DefaultAPIBase,
+		version:       buildVersion(),
+		exePath:       defaultExePath,
+		httpClient:    &http.Client{Timeout: 2 * time.Minute},
 		appDir:        defaultAppDir,
 		newKeyring:    func() credentials.Store { return credentials.Keyring{} },
 		loginWithQR:   auth.LoginWithQR,

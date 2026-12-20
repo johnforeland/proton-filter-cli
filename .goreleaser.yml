@@ -11,10 +11,33 @@ builds:
     goarch:
       - amd64
       - arm64
+    ldflags:
+      - -s -w -X github.com/johnforeland/proton-filter-cli/internal/cli.version={{ .Version }}
 
 archives:
   - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+
+# Needs the johnforeland/homebrew-tap repo and a token that can write to it
+# in the HOMEBREW_TAP_GITHUB_TOKEN secret; without the token, nothing is
+# published to the tap.
+brews:
+  - name: proton-filter
+    repository:
+      owner: johnforeland
+      name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+    homepage: https://github.com/johnforeland/proton-filter-cli
+    description: Sync local Sieve files to Proton Mail filters
+    license: MIT
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/proton-filter --version")
+    caveats: |
+      Next: run `proton-filter init`, then `proton-filter login`.
 
 changelog:
   sort: asc

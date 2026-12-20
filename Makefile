@@ -1,4 +1,6 @@
 BINARY     := proton-filter
+VERSION    := $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
+LDFLAGS    := -X github.com/johnforeland/proton-filter-cli/internal/cli.version=$(VERSION)
 FILTERS_DIR ?= ./examples
 
 .PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run list setup
@@ -13,7 +15,7 @@ test-session:
 	go run ./tools/test-session
 
 build:
-	go build -o $(BINARY) ./cmd/proton-filter/
+	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/proton-filter/
 
 ## Install this checkout as 'proton-filter-dev', next to any released
 ## 'proton-filter', for testing local changes.

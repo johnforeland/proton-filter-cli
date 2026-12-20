@@ -36,6 +36,20 @@ Sync local → Proton
 
 ## Installation
 
+**Homebrew**
+
+```bash
+brew install johnforeland/tap/proton-filter
+```
+
+**Install script** for macOS and Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnforeland/proton-filter-cli/main/scripts/install.sh | sh
+```
+
+It installs to `~/.local/bin` (`--install-dir <dir>` changes that, `--version <x.y.z>` picks a release) and checks the download against the release's checksums.
+
 **Go**
 
 ```bash
@@ -51,6 +65,15 @@ git clone https://github.com/johnforeland/proton-filter-cli
 cd proton-filter-cli
 make build
 ```
+
+Then set it up:
+
+```bash
+proton-filter init
+proton-filter login
+```
+
+`proton-filter update` installs the newest release; for a copy installed with Homebrew or Go it prints the command to run. `proton-filter version` shows the version.
 
 Building needs Go 1.26.3 or newer. You need a Proton Mail account; free accounts are limited to one filter.
 
@@ -85,6 +108,7 @@ Run `proton-filter` with no arguments to pick a command from a menu instead:
   login             Sign in and save the session
   settings          Show or change settings
   init              Choose where filters and backups are stored
+  update            Update to the newest release
   profile           Switch profile (now: default)
 
   quit
