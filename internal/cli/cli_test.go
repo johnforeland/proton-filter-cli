@@ -30,12 +30,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "lint", "list", "copy", "delete", "sync", "settings"} {
+		for _, name := range []string{"login", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  filter:", "  current:", "  update:", "  fetch:"} {
+		for _, gone := range []string{"  check:", "  filter:", "  current:", "  fetch:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -80,7 +80,7 @@ func TestHelp_PerCommand(t *testing.T) {
 func TestDispatch_OldFilterCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"fetch"}, {"update"}, {"sync", "cloud"}, {"sync", "local"}} {
+	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"fetch"}, {"sync", "cloud"}, {"sync", "local"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -137,7 +137,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "profile", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "update", "profile", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}

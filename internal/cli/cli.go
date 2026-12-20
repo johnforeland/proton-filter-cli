@@ -52,6 +52,7 @@ var menu = []menuItem{
 	{label: "login", args: []string{"login"}},
 	{label: "settings", args: []string{"settings"}},
 	{label: "init", args: []string{"init"}},
+	{label: "update", args: []string{"update"}},
 	{label: "profile", act: "profile"},
 	{},
 	{label: "quit"},
@@ -195,6 +196,22 @@ func init() {
 			run:      runSettings,
 		},
 		{
+			name:  "update",
+			short: "Update to the newest release",
+			long: "Downloads the newest release for this system, checks it against the\n" +
+				"release's checksums, and replaces this program. A copy installed with\n" +
+				"Homebrew or 'go install' prints the command to update it instead.\n\n" +
+				"--check only says whether a newer release exists.",
+			examples: []string{"update", "update --check", "update --no-confirm"},
+			run:      runUpdate,
+		},
+		{
+			name:     "version",
+			short:    "Show the version",
+			examples: []string{"version"},
+			run:      runVersion,
+		},
+		{
 			name:  "init",
 			short: "Choose where filters and backups are stored",
 			long: "Asks where filters and backups go: the app folder (the default) or a\n" +
@@ -265,6 +282,8 @@ func dispatch(args []string) int {
 	case "-h", "--help":
 		printHelp(d.helpOut)
 		return 0
+	case "--version":
+		return runVersion(nil)
 	case "help":
 		if len(args) > 1 {
 			return dispatch(append(append([]string{}, args[1:]...), "--help"))
@@ -289,8 +308,6 @@ func movedTo(args []string) string {
 		}
 	case "fetch":
 		return "copy --from proton --to local " + rest
-	case "update":
-		return "sync --from local --to proton --no-create --no-delete"
 	case "sync":
 		if len(args) > 1 {
 			switch args[1] {
