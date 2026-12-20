@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	qrcode "github.com/skip2/go-qrcode"
+	"github.com/johnforeland/proton-filter-cli/internal/qrcode"
 	"golang.org/x/term"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
