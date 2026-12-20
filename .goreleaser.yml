@@ -26,6 +26,7 @@ checksum:
 # Without the key, nothing is published to the tap.
 brews:
   - name: proton-filter
+    directory: Formula
     repository:
       owner: johnforeland
       name: homebrew-tap
