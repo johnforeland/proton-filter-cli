@@ -43,6 +43,7 @@ var menu = []menuItem{
 	{group: "manage"},
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
 	{label: "delete", args: []string{"delete"}, short: "Delete filters"},
+	{label: "restore", args: []string{"restore"}, short: "Restore filters from a backup"},
 	{},
 	{group: "verify"},
 	{label: "lint", args: []string{"lint"}},
@@ -166,6 +167,19 @@ func init() {
 			env:      accessTokenEnv,
 			examples: []string{"delete", "delete --from proton Old", "delete --from both Old Older --no-confirm"},
 			run:      runDelete,
+		},
+		{
+			name:  "restore",
+			short: "Restore a side from one of its backups",
+			long: "Lists the backups taken before each sync, copy and delete, newest first.\n" +
+				"Choosing one makes that side match it again: rules are created, updated or\n" +
+				"deleted, and you can untick any kind first. The side's current rules are\n" +
+				"backed up before anything changes, so a restore can be undone.\n\n" +
+				"With a backup's name, such as 20261220T201100Z, restores that one;\n" +
+				"--side picks a side if both have it. Restoring proton needs a session.",
+			env:      accessTokenEnv,
+			examples: []string{"restore", "restore --side proton --dry-run 20261220T201100Z", "restore --side local --no-confirm 20261220T201100Z"},
+			run:      runRestore,
 		},
 		{
 			name:  "sync",
@@ -408,6 +422,8 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 		usage = "[name...] [flags]"
 	case "settings":
 		usage = "[<name> <value>] [flags]"
+	case "restore":
+		usage = "[backup] [flags]"
 	}
 	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.path, usage)
 	if len(c.sub) > 0 {

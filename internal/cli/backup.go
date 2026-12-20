@@ -116,6 +116,9 @@ func (p *syncPlan) event(profile, dir string) event {
 		from, to = sideLocal, sideProton
 	}
 	ev := event{Event: "sync", Profile: profile, Side: to, From: from, To: to, FiltersDir: dir}
+	if p.restore != "" {
+		ev.Event, ev.From = "restore", "backup"
+	}
 	// Diffs are always local against Proton, as everywhere else.
 	scripts := func(it item) (local, remote string) {
 		if p.toProton {

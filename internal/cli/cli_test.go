@@ -137,7 +137,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "update", "profile", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "restore", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "update", "profile", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}
