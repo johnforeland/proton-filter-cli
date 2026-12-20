@@ -16,7 +16,7 @@ Go CLI and library that syncs local `.sieve` files to Proton Mail. There is no G
 ## Layout
 
 - `cmd/proton-filter-cli`: commands; `--profile` and `--credentials-file` on every command; `PROTON_ACCESS_TOKEN` for tests
-- `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA and token refresh
+- `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA, QR login (session fork) and token refresh
 - `pkg/credentials`: sessions per profile, in the system keyring or an explicit file; `pkg/sieve`: file loading and the offline check (go-sieve, pinned pseudo-version; Proton's extension list in `ProtonExtensions`); `pkg/syncer`: diff and apply
 
 ## Rules

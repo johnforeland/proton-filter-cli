@@ -52,6 +52,14 @@ proton-filter-cli login
 
 You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. If Proton asks for a CAPTCHA, `login` prints a link: solve it in the browser, then press Enter. Security keys are not supported.
 
+Or sign in without typing anything, by approving a QR code on a device that is already signed in:
+
+```bash
+proton-filter-cli login --qr
+```
+
+Scan the code with Proton Mail on your phone (Settings, then **Sign in on another device**). The CLI waits up to 9 minutes for the approval, then saves a session of its own, which appears in your account's session list like any other sign-in. No password, 2FA code or CAPTCHA is asked for here. The phone also sends your mailbox key password, sealed to a one-time key in the code; this tool doesn't need it and never opens it.
+
 The session (an account ID and a refresh token, never your password) is saved in the system keyring: macOS Keychain, Linux Secret Service or Windows Credential Manager. Proton rotates the refresh token on every use, and the CLI saves each new one before it does anything else.
 
 ### 2. Sync filters

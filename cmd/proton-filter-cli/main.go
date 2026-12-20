@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/term"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -71,6 +72,10 @@ Sync flags:
   --skip-local-check    Skip the offline check, if it rejects a script that
                         Proton accepts. Proton still checks every script
 
+Login flags:
+  --qr                  Sign in by approving a QR code on a device that is
+                        already signed in, instead of typing a password
+
 Check flags:
   --filters-dir <path>  Directory containing .sieve files (default: ./filters)
 
@@ -79,7 +84,8 @@ command, but doesn't use it.
 
 'login' prompts for username, password and, if the account uses one, a
 two-factor code; set PROTON_USERNAME and PROTON_PASSWORD to skip the first
-two. It saves the session to the profile. 'sync' and 'list' use that
+two. With --qr it asks for nothing: scan the code with a signed-in Proton
+app. It saves the session to the profile. 'sync' and 'list' use that
 session and save each rotated token before going on.
 
 PROTON_UID + PROTON_ACCESS_TOKEN use a short-lived access token instead of a
@@ -134,9 +140,18 @@ var newKeyring = func() credentials.Store { return credentials.Keyring{} }
 
 func runLogin(args []string) int {
 	fs, common := newFlagSet("login")
+	qr := fs.Bool("qr", false, "sign in by approving a QR code on a device that is already signed in")
 	if err := common.parse(fs, args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
+	}
+	if *qr {
+		creds, err := loginWithQR(apiBase, showQR)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
+			return 1
+		}
+		return saveLogin(common, creds)
 	}
 
 	username := os.Getenv("PROTON_USERNAME")
@@ -174,7 +189,61 @@ func runLogin(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
 	}
+	return saveLogin(common, creds)
+}
 
+// loginWithQR is a var so tests can replace the QR flow.
+var loginWithQR = auth.LoginWithQR
+
+// showQR draws the code to scan, on stderr so stdout stays clean.
+func showQR(code string) error {
+	qr, err := qrcode.New(code, qrcode.Low)
+	if err != nil {
+		return fmt.Errorf("draw the QR code: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "Scan this with a Proton app that is signed in to the account:")
+	fmt.Fprintln(os.Stderr, "(Proton Mail on a phone: Settings, then Sign in on another device.)")
+	fmt.Fprintln(os.Stderr)
+	// Black on white whatever the terminal's theme: a light-on-dark code is
+	// inverted, and not every scanner reads that.
+	start, end := "", ""
+	if term.IsTerminal(int(os.Stderr.Fd())) {
+		start, end = "\x1b[30;107m", "\x1b[0m"
+	}
+	for _, line := range halfBlocks(qr.Bitmap()) {
+		fmt.Fprintln(os.Stderr, start+line+end)
+	}
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Waiting for approval (the code lasts 9 minutes). Ctrl+C stops.")
+	return nil
+}
+
+// halfBlocks draws two rows of modules per line, since a terminal cell is
+// about twice as tall as it is wide. Dark modules are drawn as blocks.
+func halfBlocks(modules [][]bool) []string {
+	var lines []string
+	for y := 0; y < len(modules); y += 2 {
+		var b strings.Builder
+		for x := range modules[y] {
+			upper := modules[y][x]
+			lower := y+1 < len(modules) && modules[y+1][x]
+			switch {
+			case upper && lower:
+				b.WriteString("█")
+			case upper:
+				b.WriteString("▀")
+			case lower:
+				b.WriteString("▄")
+			default:
+				b.WriteString(" ")
+			}
+		}
+		lines = append(lines, b.String())
+	}
+	return lines
+}
+
+func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 	store := common.store()
 	if err := store.Save(common.profile, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken}); err != nil {
 		fmt.Fprintf(os.Stderr, "error: saving the session: %v\n", err)
