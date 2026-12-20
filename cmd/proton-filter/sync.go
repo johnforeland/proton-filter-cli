@@ -10,6 +10,8 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
 // item is one filter a sync would change. source is the script being
@@ -287,7 +289,7 @@ func planToProton(local map[string]string, client syncer.FilterClient) (*syncPla
 func planToLocal(local map[string]string, remote map[string]api.Filter) (*syncPlan, error) {
 	p := &syncPlan{}
 	for _, n := range slices.Sorted(maps.Keys(remote)) {
-		if _, err := fileName(n); err != nil {
+		if _, err := sieve.FileName(n); err != nil {
 			return nil, err
 		}
 		script, exists := local[n]
@@ -333,7 +335,7 @@ func applyToLocal(p *syncPlan, dir string, want choices) int {
 	exit := 0
 	done := [3]int{}
 	write := func(it item) error {
-		file, err := fileName(it.name)
+		file, err := sieve.FileName(it.name)
 		if err != nil {
 			return err
 		}

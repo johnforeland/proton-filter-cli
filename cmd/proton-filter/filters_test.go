@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -78,19 +77,6 @@ func atTerminal(t *testing.T) {
 	t.Cleanup(func() { interactive = old })
 }
 
-func TestDiffLines(t *testing.T) {
-	got := diffLines("a\nb\nc\n", "a\nx\nc")
-	if want := []string{"  a", "- x", "+ b", "  c"}; !slices.Equal(got, want) {
-		t.Errorf("diff = %q, want %q", got, want)
-	}
-	if p, m := diffCount("a\nb", "a\nb\n"); p != 0 || m != 0 {
-		t.Errorf("same script: +%d -%d", p, m)
-	}
-	if p, m := diffCount("a\nb", ""); p != 2 || m != 0 {
-		t.Errorf("only local: +%d -%d", p, m)
-	}
-}
-
 func TestList_Table(t *testing.T) {
 	signedIn(t)
 	dir := dirWith(t, map[string]string{"old": "keep;\nstop;", "new": "stop;"})
@@ -109,44 +95,17 @@ func TestList_Table(t *testing.T) {
 	}
 }
 
-func TestFileName(t *testing.T) {
-	for _, bad := range []string{"", ".hidden", "../up", "a/b", `a\b`, " padded"} {
-		if _, err := fileName(bad); err == nil {
-			t.Errorf("fileName(%q) accepted", bad)
-		}
-	}
-	if got, err := fileName("Social Media"); err != nil || got != "Social Media.sieve" {
-		t.Errorf("fileName = %q, %v", got, err)
-	}
-}
-
-func TestUnifiedDiff(t *testing.T) {
-	colour = false
-	local := "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nLOCAL\nm"
-	remote := "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nPROTON\nm"
-	got := strings.Join(unifiedDiff("spam", local, remote), "\n")
-	for _, want := range []string{
-		"diff --git a/proton/spam.sieve b/local/spam.sieve",
-		"--- a/proton/spam.sieve", "+++ b/local/spam.sieve",
-		"@@ -10,5 +10,5 @@", "-PROTON", "+LOCAL", " k",
-	} {
+func TestUnifiedDiff_Colour(t *testing.T) {
+	old := colour
+	colour = true
+	t.Cleanup(func() { colour = old })
+	got := strings.Join(unifiedDiff("x", "a\nnew", "a\nold"), "\n")
+	for _, want := range []string{green("+new"), red("-old"), bold("--- a/proton/x.sieve"), paint("36", "@@ -1,2 +1,2 @@")} {
 		if !strings.Contains(got, want) {
-			t.Errorf("%q is missing from\n%s", want, got)
+			t.Errorf("%q is missing from\n%q", want, got)
 		}
 	}
-	if strings.Contains(got, "\n a\n") {
-		t.Errorf("lines far from a change are shown:\n%s", got)
-	}
-
-	// Two far-apart changes make two hunks; a missing side is /dev/null.
-	two := strings.Join(unifiedDiff("x", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nX", "A\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nB"), "\n")
-	if n := strings.Count(two, "@@ -"); n != 2 {
-		t.Errorf("hunks = %d, want 2:\n%s", n, two)
-	}
-	if got := strings.Join(unifiedDiff("new", "keep;", ""), "\n"); !strings.Contains(got, "--- /dev/null") || !strings.Contains(got, "+keep;") {
-		t.Errorf("new file:\n%s", got)
-	}
-	if got := strings.Join(unifiedDiff("same", "a", "a\n"), "\n"); !strings.Contains(got, "No differences.") {
-		t.Errorf("same:\n%s", got)
+	if got := strings.Join(unifiedDiff("x", "a", "a"), "\n"); !strings.Contains(got, dim("No differences.")) {
+		t.Errorf("same: %q", got)
 	}
 }

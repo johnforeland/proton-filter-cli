@@ -9,6 +9,8 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
 // ---- shared ----
@@ -285,7 +287,7 @@ func copyToLocal(b both, dir string, names []string) int {
 	}
 	exit, done := 0, 0
 	for _, n := range names {
-		file, err := fileName(n)
+		file, err := sieve.FileName(n)
 		if err == nil {
 			err = os.WriteFile(filepath.Join(dir, file), []byte(strings.TrimRight(b.remote[n].Sieve, "\n")+"\n"), 0o644)
 		}

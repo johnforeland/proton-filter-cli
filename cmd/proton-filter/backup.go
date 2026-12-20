@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
 // Every sync, copy and delete first backs up each side it changes:
@@ -44,11 +47,7 @@ type event struct {
 // newChange records one change; local and remote are the scripts on each
 // side before it ("" when missing).
 func newChange(name, action, local, remote string) eventChange {
-	diff := unifiedDiff(name, local, remote)
-	for i := range diff {
-		diff[i] = plain(diff[i])
-	}
-	return eventChange{Name: name, Action: action, Diff: diff}
+	return eventChange{Name: name, Action: action, Diff: diff.Unified(name, local, remote)}
 }
 
 // backupDir is where a backup of side ("proton" or "local") made now goes.
@@ -63,7 +62,7 @@ func writeBackup(dir string, kept int, scripts map[string]string, ev event) erro
 		return err
 	}
 	for name, script := range scripts {
-		file, err := fileName(name)
+		file, err := sieve.FileName(name)
 		if err != nil {
 			file = url.PathEscape(name) + ".sieve"
 		}
