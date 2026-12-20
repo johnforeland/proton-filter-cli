@@ -199,17 +199,17 @@ func (p *syncPlan) event(profile, dir string) event {
 	// Diffs are always local against Proton, as everywhere else.
 	scripts := func(it item) (local, remote string) {
 		if p.toProton {
-			return it.source, it.dest
+			return it.Source, it.Dest
 		}
-		return it.dest, it.source
+		return it.Dest, it.Source
 	}
 	for _, group := range []struct {
 		action string
 		items  []item
-	}{{"create", p.creates}, {"update", p.updates}, {"delete", p.deletes}} {
+	}{{"create", p.Creates}, {"update", p.Updates}, {"delete", p.Deletes}} {
 		for _, it := range group.items {
 			local, remote := scripts(it)
-			ev.Changes = append(ev.Changes, newChange(it.name, group.action, local, remote))
+			ev.Changes = append(ev.Changes, newChange(it.Name, group.action, local, remote))
 		}
 	}
 	return ev
@@ -218,11 +218,11 @@ func (p *syncPlan) event(profile, dir string) event {
 // warning says, in yellow, that a sync would delete everything on the side
 // it changes, because the other side has nothing. "" when it wouldn't.
 func (p *syncPlan) warning() string {
-	if !p.wipe || len(p.deletes) == 0 {
+	if !p.wipe || len(p.Deletes) == 0 {
 		return ""
 	}
 	if p.toProton {
-		return yellow(fmt.Sprintf("Warning: there are no local filters, so syncing will delete all %d filters on Proton.", len(p.deletes)))
+		return yellow(fmt.Sprintf("Warning: there are no local filters, so syncing will delete all %d filters on Proton.", len(p.Deletes)))
 	}
-	return yellow(fmt.Sprintf("Warning: there are no filters on Proton, so syncing will delete all %d local filters.", len(p.deletes)))
+	return yellow(fmt.Sprintf("Warning: there are no filters on Proton, so syncing will delete all %d local filters.", len(p.Deletes)))
 }

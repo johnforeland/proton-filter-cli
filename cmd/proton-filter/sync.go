@@ -2,33 +2,20 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
-
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
-// item is one filter a sync would change. source is the script being
-// copied, dest the one it replaces.
-type item struct {
-	name, source, dest string
-}
+// item is one filter a sync would change.
+type item = syncer.Item
 
 // syncPlan is what a sync in one direction would do.
 type syncPlan struct {
-	toProton                  bool
-	creates, updates, deletes []item
-	wipe                      bool // the source side has nothing, so everything on the other goes
-}
-
-func (p *syncPlan) empty() bool {
-	return len(p.creates)+len(p.updates)+len(p.deletes) == 0
+	*syncer.Plan
+	toProton bool
+	wipe     bool // the source side has nothing, so everything on the other goes
 }
 
 // title is "Sync local → Proton" or "Sync Proton → local".
@@ -49,17 +36,7 @@ func (p *syncPlan) dest() string {
 
 // filtered is the plan with the kinds of change that aren't wanted left out.
 func (p *syncPlan) filtered(want choices) *syncPlan {
-	q := &syncPlan{toProton: p.toProton, wipe: p.wipe}
-	if want.create {
-		q.creates = p.creates
-	}
-	if want.update {
-		q.updates = p.updates
-	}
-	if want.delete {
-		q.deletes = p.deletes
-	}
-	return q
+	return &syncPlan{Plan: p.Only(want.create, want.update, want.delete), toProton: p.toProton, wipe: p.wipe}
 }
 
 func rules(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "rule", "rules")) }
@@ -67,7 +44,7 @@ func rules(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "rule", "rul
 func names(items []item) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
-		out[i] = it.name
+		out[i] = it.Name
 	}
 	return out
 }
@@ -81,16 +58,16 @@ func (p *syncPlan) details() string {
 		}
 		lines := make([]string, len(items))
 		for i, it := range items {
-			lines[i] = it.name
+			lines[i] = it.Name
 			if counts {
-				lines[i] += "  " + countText(it.source, it.dest)
+				lines[i] += "  " + countText(it.Source, it.Dest)
 			}
 		}
 		return strings.Join(lines, "\n")
 	}
 	return renderTable(
 		[]string{createColour("Create"), updateColour("Update"), deleteColour("Delete")},
-		[][]string{{cell(p.creates, false), cell(p.updates, true), cell(p.deletes, false)}},
+		[][]string{{cell(p.Creates, false), cell(p.Updates, true), cell(p.Deletes, false)}},
 		false)
 }
 
@@ -188,19 +165,20 @@ func runSync(args []string) int {
 		return 1
 	}
 
-	var plan *syncPlan
+	var base *syncer.Plan
 	if toProton {
 		spin("Checking scripts with Proton Mail…")
-		plan, err = planToProton(local, client)
+		base, err = syncer.PlanToProton(local, client)
 		stopSpinner()
 	} else {
-		plan, err = planToLocal(local, remote)
+		base, err = syncer.PlanToLocal(local, remote)
 	}
+	plan := &syncPlan{Plan: base, toProton: toProton}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
 		return 1
 	}
-	if plan.empty() {
+	if plan.Empty() {
 		fmt.Println("Already in sync.")
 		return 0
 	}
@@ -264,50 +242,6 @@ func runSync(args []string) int {
 	return exit
 }
 
-// planToProton plans with the syncer, which also has Proton check every new
-// or changed script.
-func planToProton(local map[string]string, client syncer.FilterClient) (*syncPlan, error) {
-	result, err := syncer.Sync(local, client, syncer.Options{DryRun: true, Delete: true, AllowEmpty: true})
-	if err != nil {
-		return nil, err
-	}
-	p := &syncPlan{toProton: true}
-	for _, c := range result.Changes {
-		it := item{c.Name, c.Local, c.Remote}
-		switch c.Action {
-		case syncer.ActionCreate:
-			p.creates = append(p.creates, it)
-		case syncer.ActionUpdate:
-			p.updates = append(p.updates, it)
-		case syncer.ActionDelete:
-			p.deletes = append(p.deletes, it)
-		}
-	}
-	return p, nil
-}
-
-func planToLocal(local map[string]string, remote map[string]api.Filter) (*syncPlan, error) {
-	p := &syncPlan{}
-	for _, n := range slices.Sorted(maps.Keys(remote)) {
-		if _, err := sieve.FileName(n); err != nil {
-			return nil, err
-		}
-		script, exists := local[n]
-		switch {
-		case !exists:
-			p.creates = append(p.creates, item{n, remote[n].Sieve, ""})
-		case !same(script, remote[n].Sieve):
-			p.updates = append(p.updates, item{n, remote[n].Sieve, script})
-		}
-	}
-	for _, n := range slices.Sorted(maps.Keys(local)) {
-		if _, ok := remote[n]; !ok {
-			p.deletes = append(p.deletes, item{n, "", local[n]})
-		}
-	}
-	return p, nil
-}
-
 func applyToProton(local map[string]string, client syncer.FilterClient, want choices) int {
 	spin("Changing filters on Proton Mail…")
 	result, err := syncer.Sync(local, client, syncer.Options{Delete: want.delete, NoCreate: !want.create, NoUpdate: !want.update, AllowEmpty: true})
@@ -328,39 +262,17 @@ func applyToProton(local map[string]string, client syncer.FilterClient, want cho
 }
 
 func applyToLocal(p *syncPlan, dir string, want choices) int {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	res, err := syncer.ApplyToLocal(dir, p.filtered(want).Plan)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 	exit := 0
-	done := [3]int{}
-	write := func(it item) error {
-		file, err := sieve.FileName(it.name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dir, file), []byte(strings.TrimRight(it.source, "\n")+"\n"), 0o644)
+	for _, e := range res.Errors {
+		fmt.Fprintf(os.Stderr, "error: %v\n", e)
+		exit = 1
 	}
-	for k, group := range [][]item{p.creates, p.updates, p.deletes} {
-		if !(k == 0 && want.create || k == 1 && want.update || k == 2 && want.delete) {
-			continue
-		}
-		for _, it := range group {
-			var err error
-			if k == 2 {
-				err = os.Remove(filepath.Join(dir, it.name+".sieve"))
-			} else {
-				err = write(it)
-			}
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: %v\n", err)
-				exit = 1
-				continue
-			}
-			done[k]++
-		}
-	}
-	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", rules(done[0]), rules(done[1]), rules(done[2]), tilde(dir))
+	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", rules(res.Created), rules(res.Updated), rules(res.Deleted), dir)
 	return exit
 }
 
@@ -379,9 +291,9 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		text   string
 		colour func(string) string
 	}{
-		{p.creates, &want.create, "Create " + rules(len(p.creates)), createColour},
-		{p.updates, &want.update, "Update " + rules(len(p.updates)), updateColour},
-		{p.deletes, &want.delete, "Delete " + rules(len(p.deletes)) + " that only exist " + where, deleteColour},
+		{p.Creates, &want.create, "Create " + rules(len(p.Creates)), createColour},
+		{p.Updates, &want.update, "Update " + rules(len(p.Updates)), updateColour},
+		{p.Deletes, &want.delete, "Delete " + rules(len(p.Deletes)) + " that only exist " + where, deleteColour},
 	}
 	const (
 		goOn, dryRun, details, cancel = 4, 5, 7, 8
@@ -446,14 +358,14 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 		return colour(text + fit(list, max(10, width-len(text)-2)))
 	}
 	header := []string{heading("Confirm sync"), ""}
-	if want.create && len(p.creates) > 0 {
-		header = append(header, line("+", "Create", p.creates, createColour))
+	if want.create && len(p.Creates) > 0 {
+		header = append(header, line("+", "Create", p.Creates, createColour))
 	}
-	if want.update && len(p.updates) > 0 {
-		header = append(header, line("+/-", "Update", p.updates, updateColour))
+	if want.update && len(p.Updates) > 0 {
+		header = append(header, line("+/-", "Update", p.Updates, updateColour))
 	}
-	if want.delete && len(p.deletes) > 0 {
-		header = append(header, line("-", "Delete", p.deletes, deleteColour))
+	if want.delete && len(p.Deletes) > 0 {
+		header = append(header, line("-", "Delete", p.Deletes, deleteColour))
 	}
 	header = append(header, "")
 	if w := p.filtered(want).warning(); w != "" {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
@@ -228,10 +230,10 @@ func TestSyncToLocal_Screens(t *testing.T) {
 
 func TestSync_DetailsTable(t *testing.T) {
 	colour = false
-	p := &syncPlan{toProton: true,
-		creates: []item{{"a", "x", ""}, {"b", "x", ""}},
-		updates: []item{{"c", "x\ny", "x"}},
-	}
+	p := &syncPlan{toProton: true, Plan: &syncer.Plan{
+		Creates: []item{{Name: "a", Source: "x"}, {Name: "b", Source: "x"}},
+		Updates: []item{{Name: "c", Source: "x\ny", Dest: "x"}},
+	}}
 	got := p.details()
 	for _, s := range []string{"Create", "Update", "Delete", "a", "b", "c  +1 -0", "none"} {
 		if !strings.Contains(got, s) {
