@@ -1,109 +1,29 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
-	"path/filepath"
-	"slices"
 	"time"
-
-	"github.com/johnforeland/proton-filter-cli/pkg/diff"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
 
 	"github.com/johnforeland/proton-filter-cli/internal/config"
-)
 
-// Every sync, copy and delete first backs up each side it changes:
-//
-//	<app folder>/<profile>/backups/<local|proton>/<utc time>/<name>.sieve …
-//	<app folder>/<profile>/backups/<local|proton>/<utc time>/event.json
-//
-// The folder holds that side's filters from before the change. event.json
-// says what ran and what it changed, so a backup can be restored, or shown
-// in a history, later.
+	"github.com/johnforeland/proton-filter-cli/internal/backup"
+)
 
 // now is a variable so tests can fix the time.
 var now = time.Now
 
-// eventChange is one filter a command changed on the backed-up side.
-type eventChange struct {
-	Name   string   `json:"name"`
-	Action string   `json:"action"` // create, update or delete
-	Diff   []string `json:"diff"`   // git style; + only in the local file, - only on Proton
-}
+type event = backup.Event
 
-// event is what event.json holds.
-type event struct {
-	Event      string        `json:"event"` // sync, copy or delete
-	Time       string        `json:"time"`  // UTC, RFC 3339
-	Profile    string        `json:"profile"`
-	Side       string        `json:"side"`           // the side that changes: local or proton
-	From       string        `json:"from,omitempty"` // sync and copy: where filters come from
-	To         string        `json:"to,omitempty"`
-	FiltersDir string        `json:"filters_dir"`
-	Changes    []eventChange `json:"changes"`
-}
-
-// newChange records one change; local and remote are the scripts on each
-// side before it ("" when missing).
-func newChange(name, action, local, remote string) eventChange {
-	return eventChange{Name: name, Action: action, Diff: diff.Unified(name, local, remote)}
+func newChange(name, action, local, remote string) backup.Change {
+	return backup.NewChange(name, action, local, remote)
 }
 
 // backupDir is where a backup of side ("proton" or "local") made now goes.
 func backupDir(s config.Settings, side string) string {
-	return filepath.Join(s.BackupDir, side, now().UTC().Format("20060102T150405Z"))
-}
-
-// writeBackup saves scripts (name → script) and the event to dir, then
-// removes the oldest backups beyond the number kept.
-func writeBackup(dir string, kept int, scripts map[string]string, ev event) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	for name, script := range scripts {
-		file, err := sieve.FileName(name)
-		if err != nil {
-			file = url.PathEscape(name) + ".sieve"
-		}
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
-			return err
-		}
-	}
-	ev.Time = now().UTC().Format(time.RFC3339)
-	if ev.Changes == nil {
-		ev.Changes = []eventChange{}
-	}
-	data, err := json.MarshalIndent(ev, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "event.json"), append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-
-	entries, err := os.ReadDir(filepath.Dir(dir))
-	if err != nil {
-		return err
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	slices.Sort(names)
-	for len(names) > max(kept, 1) {
-		if err := os.RemoveAll(filepath.Join(filepath.Dir(dir), names[0])); err != nil {
-			return err
-		}
-		names = names[1:]
-	}
-	return nil
+	return backup.Dir(s.BackupDir, side, now())
 }
 
 // backupNote tells, on a confirmation screen, that a backup is made first
@@ -229,4 +149,9 @@ func (p *syncPlan) warning() string {
 		return yellow(fmt.Sprintf("Warning: there are no local filters, so syncing will delete all %d filters on Proton.", len(p.Deletes)))
 	}
 	return yellow(fmt.Sprintf("Warning: there are no filters on Proton, so syncing will delete all %d local filters.", len(p.Deletes)))
+}
+
+// writeBackup saves a backup made now; see backup.Write.
+func writeBackup(dir string, kept int, scripts map[string]string, ev event) error {
+	return backup.Write(dir, kept, scripts, ev, now())
 }
