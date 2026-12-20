@@ -20,9 +20,9 @@ type gridStep struct {
 func gridAnswers(t *testing.T, steps ...gridStep) *[][][]ui.Cell {
 	t.Helper()
 	var shown [][][]ui.Cell
-	old := showGrid
-	t.Cleanup(func() { showGrid = old })
-	showGrid = func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
+	old := d.showGrid
+	t.Cleanup(func() { d.showGrid = old })
+	d.showGrid = func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
 		shown = append(shown, rows)
 		if len(steps) == 0 {
 			t.Errorf("unexpected grid %q", plain(strings.Join(header, " / ")))
@@ -103,8 +103,8 @@ func TestDirection(t *testing.T) {
 
 func TestFiltersPathSetting(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
-	app, _ := appDir()
+	d.colour = false
+	app, _ := d.appDir()
 	if s, _ := loadSettings("default"); s.FiltersDir != filepath.Join(app, "default", "filters") {
 		t.Errorf("default filters-path = %q, want the app folder's filters", s.FiltersDir)
 	}
@@ -145,8 +145,8 @@ func TestResolveDir_CreatesTheSettingsFolder(t *testing.T) {
 // Each profile has its own folder with its own settings, filters and backups.
 func TestProfiles_HaveSeparateFoldersAndSettings(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
-	app, _ := appDir()
+	d.colour = false
+	app, _ := d.appDir()
 	for _, profile := range []string{"default", "work"} {
 		s, err := loadSettings(profile)
 		if err != nil {
@@ -186,7 +186,7 @@ func TestProfiles_HaveSeparateFoldersAndSettings(t *testing.T) {
 // backups to keep.
 func TestSettings_LegacyFileKeepsBackupCount(t *testing.T) {
 	setup(t, &fakeAPI{})
-	app, _ := appDir()
+	app, _ := d.appDir()
 	if err := os.MkdirAll(app, 0o755); err != nil {
 		t.Fatal(err)
 	}

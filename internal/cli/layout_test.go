@@ -39,7 +39,7 @@ func TestConfig_Folders(t *testing.T) {
 
 func TestConfig_DefaultsToTheAppFolder(t *testing.T) {
 	setup(t, &fakeAPI{})
-	app, _ := appDir()
+	app, _ := d.appDir()
 	c, exists, err := loadConfig()
 	if err != nil || exists || c.Root != app || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v, exists %v, %v", c, exists, err)
@@ -122,5 +122,15 @@ func TestSettings_SingleLayoutHasOnlyDefault(t *testing.T) {
 	})
 	if _, err := os.Stat(filepath.Join(root, "settings.json")); err != nil {
 		t.Errorf("no settings.json in the root: %v", err)
+	}
+}
+
+// The single-profile error names the command to change it, as the program is
+// called.
+func TestSingleProfileError_NamesTheCommand(t *testing.T) {
+	useLayout(t, config.LayoutSingle)
+	_, err := loadSettings("work")
+	if err == nil || !strings.Contains(err.Error(), "run '"+prog()+" init'") {
+		t.Errorf("error = %v", err)
 	}
 }

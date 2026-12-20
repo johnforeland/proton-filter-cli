@@ -48,7 +48,7 @@ func TestCopy_Named(t *testing.T) {
 	if m := f.mutations(); !slices.Equal(m, []string{"POST", "PUT"}) {
 		t.Errorf("mutations = %v, want a create and an update", m)
 	}
-	app, _ := appDir()
+	app, _ := d.appDir()
 	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
 	if err != nil || string(b) != "keep;" {
 		t.Errorf("backup of Proton = %q, %v", b, err)
@@ -130,7 +130,7 @@ func TestCopy_Grid(t *testing.T) {
 		}
 	}
 	// Both sides were backed up before anything changed.
-	app, _ := appDir()
+	app, _ := d.appDir()
 	for _, side := range []string{"local", "proton"} {
 		if _, err := os.Stat(filepath.Join(app, "default", "backups", side, "20261220T143005Z")); err != nil {
 			t.Errorf("no backup of the %s side: %v", side, err)
@@ -143,14 +143,14 @@ func TestCopy_GridCancel(t *testing.T) {
 	atTerminal(t)
 	dir := dirWith(t, map[string]string{"new": "stop;"})
 	gridAnswers(t, gridStep{tick: [][2]string{{"new", "Local"}}, press: "Cancel"})
-	skipPause = false
+	d.skipPause = false
 	stdout(t, func() {
 		if exit := runCopy([]string{"--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	if len(f.mutations()) != 0 || !skipPause {
-		t.Errorf("cancel: mutations %v, skipPause %v", f.mutations(), skipPause)
+	if len(f.mutations()) != 0 || !d.skipPause {
+		t.Errorf("cancel: mutations %v, skipPause %v", f.mutations(), d.skipPause)
 	}
 }
 
@@ -249,14 +249,14 @@ func TestDelete_Grid(t *testing.T) {
 func TestList_Interactive(t *testing.T) {
 	signedIn(t)
 	atTerminal(t)
-	colour = false
+	d.colour = false
 	dir := dirWith(t, map[string]string{"old": "keep;\nstop;", "new": "stop;"})
 	shown := gridAnswers(t,
 		gridStep{press: "button old"},
 		gridStep{press: "Back"},
 	)
 	screens := screenAnswers(t, screenStep{choose: "Back"})
-	skipPause = false
+	d.skipPause = false
 	out := stdout(t, func() {
 		if exit := runList([]string{"--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
@@ -268,7 +268,7 @@ func TestList_Interactive(t *testing.T) {
 	if !strings.Contains(out, "+stop;") || !strings.Contains(out, "diff --git") {
 		t.Errorf("the diff:\n%s", out)
 	}
-	if !skipPause {
+	if !d.skipPause {
 		t.Error("going back from the list still shows 'Press any key'")
 	}
 	var names []string
@@ -348,7 +348,7 @@ func TestSyncToProton_NoLocalFilesWarnsInsteadOfRefusing(t *testing.T) {
 			t.Errorf("screen %d has no warning:\n%s", i, h)
 		}
 	}
-	app, _ := appDir()
+	app, _ := d.appDir()
 	ev := readEvent(t, filepath.Join(app, "default", "backups", "proton", "20261220T143005Z"))
 	if ev.Event != "sync" || ev.Side != "proton" || ev.From != "local" || ev.To != "proton" || ev.Time != "2026-12-20T14:30:05Z" {
 		t.Errorf("event = %+v", ev)
@@ -380,9 +380,9 @@ func TestSyncToLocal_NothingOnProtonWarns(t *testing.T) {
 	setup(t, f)
 	f.empty = true
 	save(t, credentials.Keyring{}, "default", "uid", "token")
-	old := interactive
-	interactive = func() bool { return true }
-	t.Cleanup(func() { interactive = old })
+	old := d.interactive
+	d.interactive = func() bool { return true }
+	t.Cleanup(func() { d.interactive = old })
 	fixTime(t)
 	dir := dirWith(t, map[string]string{"mine": "stop;"})
 	seen := screenAnswers(t, screenStep{choose: "Go to confirmation"}, screenStep{choose: "Start sync now"})
@@ -397,7 +397,7 @@ func TestSyncToLocal_NothingOnProtonWarns(t *testing.T) {
 	if got := contents(t, dir); len(got) != 0 {
 		t.Errorf("files left: %q", got)
 	}
-	app, _ := appDir()
+	app, _ := d.appDir()
 	backup := filepath.Join(app, "default", "backups", "local", "20261220T143005Z")
 	if b, err := os.ReadFile(filepath.Join(backup, "mine.sieve")); err != nil || string(b) != "stop;" {
 		t.Errorf("backup = %q, %v", b, err)
@@ -415,7 +415,7 @@ func TestCopy_BacksUpTheChangedSide(t *testing.T) {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	app, _ := appDir()
+	app, _ := d.appDir()
 	backup := filepath.Join(app, "default", "backups", "local", "20261220T143005Z")
 	if b, err := os.ReadFile(filepath.Join(backup, "mine.sieve")); err != nil || string(b) != "stop;" {
 		t.Errorf("local backup = %q, %v", b, err)
@@ -447,7 +447,7 @@ func TestDelete_EventAndNotice(t *testing.T) {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	app, _ := appDir()
+	app, _ := d.appDir()
 	for side, want := range map[string]string{"local": "stop;", "proton": "keep;"} {
 		ev := readEvent(t, filepath.Join(app, "default", "backups", side, "20261220T143005Z"))
 		if ev.Event != "delete" || ev.Side != side || len(ev.Changes) != 1 || ev.Changes[0].Action != "delete" {

@@ -12,12 +12,12 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
@@ -107,14 +107,7 @@ func session(env map[string]string, saved *credentials.Credentials) (uid, access
 // waitForCAPTCHA prints the CAPTCHA link and waits for Enter. git hooks get
 // the pushed refs on stdin, so it reads the terminal directly.
 func waitForCAPTCHA(url string) error {
-	tty, err := os.Open("/dev/tty")
-	if err != nil {
-		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
-	}
-	defer tty.Close()
-	fmt.Fprintf(os.Stderr, "test-session: Proton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", url)
-	_, err = bufio.NewReader(tty).ReadString('\n')
-	return err
+	return ui.WaitForCAPTCHA("test-session: ", url)
 }
 
 // ghSecretSet stores a repository secret, passing the value on stdin so it

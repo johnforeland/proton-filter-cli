@@ -18,7 +18,7 @@ func signedIn(t *testing.T) *fakeAPI {
 	f := &fakeAPI{validRefresh: "token"}
 	setup(t, f)
 	save(t, credentials.Keyring{}, "default", "uid", "token")
-	colour = false
+	d.colour = false
 	return f
 }
 
@@ -72,9 +72,9 @@ func contents(t *testing.T, dir string) map[string]string {
 }
 
 func atTerminal(t *testing.T) {
-	old := interactive
-	interactive = func() bool { return true }
-	t.Cleanup(func() { interactive = old })
+	old := d.interactive
+	d.interactive = func() bool { return true }
+	t.Cleanup(func() { d.interactive = old })
 }
 
 func TestList_Table(t *testing.T) {
@@ -96,9 +96,9 @@ func TestList_Table(t *testing.T) {
 }
 
 func TestUnifiedDiff_Colour(t *testing.T) {
-	old := colour
-	colour = true
-	t.Cleanup(func() { colour = old })
+	old := d.colour
+	d.colour = true
+	t.Cleanup(func() { d.colour = old })
 	got := strings.Join(unifiedDiff("x", "a\nnew", "a\nold"), "\n")
 	for _, want := range []string{green("+new"), red("-old"), bold("--- a/proton/x.sieve"), paint("36", "@@ -1,2 +1,2 @@")} {
 		if !strings.Contains(got, want) {

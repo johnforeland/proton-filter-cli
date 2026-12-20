@@ -199,14 +199,14 @@ func runSync(args []string) int {
 	backup := backupDir(set, plan.dest())
 
 	if !*noConfirm {
-		if !interactive() {
+		if !d.interactive() {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
 			return 1
 		}
 		var go_ bool
 		want, go_ = askSync(plan, want, backup)
 		if !go_ {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 	}
@@ -317,7 +317,7 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		}
 		header = append(header, backupNote(p.dest(), backup)...)
 		header = append(header, "")
-		i, after, ok := showScreen(header, rows)
+		i, after, ok := d.showScreen(header, rows)
 		for j, k := range kinds {
 			*k.on = after[j].On
 		}
@@ -335,7 +335,7 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 			}
 			fmt.Fprintln(os.Stderr, backupLine(p.dest(), backup))
 			fmt.Fprintln(os.Stderr)
-			waitForKey()
+			d.waitForKey()
 			fmt.Fprintln(os.Stderr)
 			continue
 		case i != goOn:
@@ -375,6 +375,6 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 	}
 	header = append(header, backupNote(p.dest(), backup)...)
 	header = append(header, "")
-	i, _, ok := showScreen(header, []ui.Row{{Text: "Start sync now"}, {Text: "Back"}})
+	i, _, ok := d.showScreen(header, []ui.Row{{Text: "Start sync now"}, {Text: "Back"}})
 	return ok && i == 0
 }

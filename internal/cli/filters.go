@@ -22,10 +22,7 @@ import (
 
 // ---- colour ----
 
-// colour is on when stdout is a terminal; a variable so tests can turn it off.
-var colour = ui.StdoutStyler().On
-
-func style() ui.Styler { return ui.Styler{On: colour} }
+func style() ui.Styler { return ui.Styler{On: d.colour} }
 
 func paint(code, s string) string { return style().Paint(code, s) }
 
@@ -45,11 +42,8 @@ func visibleLen(s string) int    { return ui.VisibleLen(s) }
 func termWidth() int             { return ui.TermWidth() }
 func fit(s string, n int) string { return ui.Fit(s, n) }
 
-// showScreen shows a screen of rows; a variable so tests can answer.
-var showScreen = ui.Show
-
-// showGrid shows a grid; a variable so tests can answer.
-var showGrid = func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
+// defaultShowGrid shows a grid on the terminal.
+func defaultShowGrid(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
 	return ui.ShowGrid(style(), header, cols, rows, actions, at)
 }
 

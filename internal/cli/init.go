@@ -28,7 +28,7 @@ func sameSetup(a, b config.Config) bool { return a.Root == b.Root && a.Layout ==
 
 // initCommand is the command line that sets c up again.
 func initCommand(c config.Config) string {
-	if app, err := appDir(); err == nil && c.Root == app && c.Layout == config.LayoutFlat {
+	if app, err := d.appDir(); err == nil && c.Root == app && c.Layout == config.LayoutFlat {
 		return prog() + " init --app"
 	}
 	flag := "--profiles-in"
@@ -61,7 +61,7 @@ func afterChange(old, nw config.Config) {
 // Esc or Back goes one step back and drops the last answer; Esc on the first
 // step, or Cancel, gives up. ok is false if the person cancelled.
 func askInit(old config.Config, title string) (nw config.Config, ok bool) {
-	app, _ := appDir()
+	app, _ := d.appDir()
 	var answers []string
 	custom := false
 
@@ -86,7 +86,7 @@ func askInit(old config.Config, title string) (nw config.Config, ok bool) {
 				{},
 				{Text: "Cancel"},
 			}
-			i, _, picked := showScreen(block("Stored in:"), rows)
+			i, _, picked := d.showScreen(block("Stored in:"), rows)
 			if !picked || i == 3 {
 				return config.Config{}, false
 			}
@@ -112,7 +112,7 @@ func askInit(old config.Config, title string) (nw config.Config, ok bool) {
 			for _, l := range head {
 				fmt.Fprintln(os.Stderr, l)
 			}
-			typedPath, err := readPath(prompt)
+			typedPath, err := d.readPath(prompt)
 			fmt.Fprintf(os.Stderr, "\x1b[%dA\r\x1b[J", len(head))
 			if err != nil {
 				back()
@@ -143,7 +143,7 @@ func askInit(old config.Config, title string) (nw config.Config, ok bool) {
 				{},
 				{Text: "Back"},
 			}
-			i, _, picked := showScreen(block("Profiles:"), rows)
+			i, _, picked := d.showScreen(block("Profiles:"), rows)
 			if !picked || i == 3 {
 				back()
 				step = 1
@@ -157,7 +157,7 @@ func askInit(old config.Config, title string) (nw config.Config, ok bool) {
 			answers = append(answers, "Profiles: "+label)
 			step = 3
 		case 3:
-			j, _, picked := showScreen(block(""), []ui.Row{{Text: "Apply"}, {Text: "Back"}, {Text: "Cancel"}})
+			j, _, picked := d.showScreen(block(""), []ui.Row{{Text: "Apply"}, {Text: "Back"}, {Text: "Cancel"}})
 			switch {
 			case !picked || j == 2:
 				return config.Config{}, false
@@ -191,7 +191,7 @@ func applyInit(old, nw config.Config) int {
 // firstRun asks once, in a terminal, before the menu, if there is no setup
 // yet. Cancelling keeps the default (the app folder) and doesn't ask again.
 func firstRun() {
-	if !interactive() {
+	if !d.interactive() {
 		return
 	}
 	old, exists, err := loadConfig()
@@ -234,7 +234,7 @@ func runInit(args []string) int {
 	switch {
 	case given > 1:
 		err = fmt.Errorf("choose one of --app, --profiles-in and --default-in")
-	case given == 0 && !interactive():
+	case given == 0 && !d.interactive():
 		err = fmt.Errorf("not in a terminal: pass --app, --profiles-in <dir> or --default-in <dir>")
 	}
 	if err != nil {
@@ -245,7 +245,7 @@ func runInit(args []string) int {
 	if given == 0 {
 		nw, ok := askInit(old, "Init")
 		if !ok {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 		return applyInit(old, nw)
@@ -254,7 +254,7 @@ func runInit(args []string) int {
 	nw := config.Config{Profile: old.Profile}
 	switch {
 	case *useApp:
-		app, _ := appDir()
+		app, _ := d.appDir()
 		nw.Root, nw.Layout = app, config.LayoutFlat
 	default:
 		dir, layout := *profilesIn, config.LayoutFlat
@@ -268,9 +268,9 @@ func runInit(args []string) int {
 		}
 		nw.Root, nw.Layout = root, layout
 	}
-	if !*noConfirm && interactive() {
-		if j, _, ok := showScreen([]string{heading("Confirm"), "", describe(nw), ""}, []ui.Row{{Text: "Apply"}, {Text: "Cancel"}}); !ok || j == 1 {
-			skipPause = true
+	if !*noConfirm && d.interactive() {
+		if j, _, ok := d.showScreen([]string{heading("Confirm"), "", describe(nw), ""}, []ui.Row{{Text: "Apply"}, {Text: "Cancel"}}); !ok || j == 1 {
+			d.skipPause = true
 			return 0
 		}
 	}

@@ -56,6 +56,8 @@ func (f *fakeAPI) refreshes() []string {
 // environment variable the CLI reads.
 func setup(t *testing.T, f *fakeAPI) {
 	t.Helper()
+	saved := d
+	t.Cleanup(func() { d = saved })
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /auth/v4/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ RefreshToken string }
@@ -106,20 +108,20 @@ func setup(t *testing.T, f *fakeAPI) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	previous := apiBase
-	apiBase = srv.URL
-	t.Cleanup(func() { apiBase = previous })
+	previous := d.apiBase
+	d.apiBase = srv.URL
+	t.Cleanup(func() { d.apiBase = previous })
 
 	// Settings and backups go to a temporary folder, never the real one.
 	app := t.TempDir()
-	previousApp := appDir
-	appDir = func() (string, error) { return app, nil }
-	t.Cleanup(func() { appDir = previousApp })
+	previousApp := d.appDir
+	d.appDir = func() (string, error) { return app, nil }
+	t.Cleanup(func() { d.appDir = previousApp })
 
 	// Nothing waits for a key press in tests.
-	previousWait := waitForKey
-	waitForKey = func() {}
-	t.Cleanup(func() { waitForKey = previousWait })
+	previousWait := d.waitForKey
+	d.waitForKey = func() {}
+	t.Cleanup(func() { d.waitForKey = previousWait })
 
 	keyring.MockInit()
 	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD", "PROTON_CREDENTIALS_FILE"} {
@@ -204,9 +206,9 @@ func TestSync_StopsWhenSavingFails(t *testing.T) {
 	f := &fakeAPI{validRefresh: "token"}
 	setup(t, f)
 	save(t, credentials.Keyring{}, "default", "uid", "token")
-	previous := newKeyring
-	newKeyring = func() credentials.Store { return failingStore{credentials.Keyring{}} }
-	t.Cleanup(func() { newKeyring = previous })
+	previous := d.newKeyring
+	d.newKeyring = func() credentials.Store { return failingStore{credentials.Keyring{}} }
+	t.Cleanup(func() { d.newKeyring = previous })
 
 	if exit := runSync([]string{"--to", "proton", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
@@ -412,10 +414,10 @@ func TestLogin_QR(t *testing.T) {
 	f := &fakeAPI{}
 	setup(t, f)
 	t.Setenv("PROTON_USERNAME", "must-not-be-used")
-	old := loginWithQR
-	t.Cleanup(func() { loginWithQR = old })
+	old := d.loginWithQR
+	t.Cleanup(func() { d.loginWithQR = old })
 	var shown string
-	loginWithQR = func(base string, show auth.ShowCodeFunc) (*auth.Credentials, error) {
+	d.loginWithQR = func(base string, show auth.ShowCodeFunc) (*auth.Credentials, error) {
 		if err := show("0:CODE:a2V5:web-mail"); err != nil {
 			return nil, err
 		}
@@ -437,7 +439,7 @@ func TestLogin_QR(t *testing.T) {
 		t.Errorf("default profile = %+v, want untouched", def)
 	}
 
-	loginWithQR = func(string, auth.ShowCodeFunc) (*auth.Credentials, error) {
+	d.loginWithQR = func(string, auth.ShowCodeFunc) (*auth.Credentials, error) {
 		return nil, auth.ErrQRCodeExpired
 	}
 	if exit := runLogin([]string{"--profile", "other"}); exit != 1 {

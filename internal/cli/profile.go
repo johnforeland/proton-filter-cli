@@ -7,11 +7,9 @@ import (
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
-)
 
-// activeProfile is the profile the menu runs its commands with. A command
-// typed with no --profile is always "default".
-var activeProfile = "default"
+	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+)
 
 // chooseProfile lets the person pick a profile, or make a new one, and
 // returns it. Esc keeps current. The choice is remembered in config.json, so
@@ -29,7 +27,7 @@ func chooseProfile(current string) string {
 			rows = append(rows, ui.Row{Text: n, Focus: n == current})
 		}
 		rows = append(rows, ui.Row{}, ui.Row{Text: "New profile…"})
-		i, _, ok := showScreen([]string{heading("Choose a profile"), ""}, rows)
+		i, _, ok := d.showScreen([]string{heading("Choose a profile"), ""}, rows)
 		if !ok {
 			return current
 		}
@@ -37,12 +35,12 @@ func chooseProfile(current string) string {
 		if i < len(names) {
 			chosen = names[i]
 		} else {
-			name, err := readLine("Name of the new profile: ")
+			name, err := d.readLine("Name of the new profile: ")
 			name = strings.TrimSpace(name)
 			if err != nil || name == "" {
 				continue
 			}
-			if err := checkProfile(name); err != nil {
+			if err := credentials.CheckProfile(name); err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
 				continue
 			}
@@ -81,8 +79,8 @@ func startProfile() string {
 // withProfile adds --profile to a menu entry's command line when the active
 // profile isn't the default, so the line shown is the line that runs.
 func withProfile(args []string) []string {
-	if activeProfile == "default" {
+	if d.activeProfile == "default" {
 		return args
 	}
-	return append(slices.Clone(args), "--profile", activeProfile)
+	return append(slices.Clone(args), "--profile", d.activeProfile)
 }

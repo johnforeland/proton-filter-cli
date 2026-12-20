@@ -12,15 +12,15 @@ import (
 )
 
 // readPath asks for a folder, listing matching folders as you type. Outside
-// a terminal it reads a plain line. A variable so tests can answer.
-var readPath = func(prompt string) (string, error) {
-	if !interactive() {
-		return readLine(prompt)
+// a terminal it reads a plain line.
+func defaultReadPath(prompt string) (string, error) {
+	if !d.interactive() {
+		return d.readLine(prompt)
 	}
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
-		return readLine(prompt)
+		return d.readLine(prompt)
 	}
 	defer term.Restore(fd, state)
 	text, ok := ui.PathPrompt(os.Stdin, os.Stderr, style(), prompt, paths.Complete)

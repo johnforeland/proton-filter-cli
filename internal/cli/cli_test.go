@@ -17,9 +17,9 @@ import (
 func captureHelp(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	old := helpOut
-	helpOut = &buf
-	t.Cleanup(func() { helpOut = old })
+	old := d.helpOut
+	d.helpOut = &buf
+	t.Cleanup(func() { d.helpOut = old })
 	return &buf
 }
 
@@ -144,7 +144,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 }
 
 func TestMenu_Layout(t *testing.T) {
-	colour = false
+	d.colour = false
 	rows := menuRows(menu, "settings")
 	var text []string
 	for _, r := range rows {
@@ -168,9 +168,9 @@ func TestMenu_Layout(t *testing.T) {
 // menuAnswers makes the menu pick entries by label, then quit.
 func menuAnswers(t *testing.T, labels ...string) {
 	t.Helper()
-	old := showScreen
-	t.Cleanup(func() { showScreen = old })
-	showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
+	old := d.showScreen
+	t.Cleanup(func() { d.showScreen = old })
+	d.showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
 		if len(labels) == 0 {
 			return -1, rows, false
 		}
@@ -189,11 +189,11 @@ func menuAnswers(t *testing.T, labels ...string) {
 func TestRunMenu(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	colour = false
+	d.colour = false
 	var ran []string
-	oldWait := waitForKey
-	waitForKey = func() { ran = append(ran, "wait") }
-	t.Cleanup(func() { waitForKey = oldWait })
+	oldWait := d.waitForKey
+	d.waitForKey = func() { ran = append(ran, "wait") }
+	t.Cleanup(func() { d.waitForKey = oldWait })
 
 	// A command runs, the menu waits for a key, and comes back; quit ends.
 	menuAnswers(t, "lint", "quit")
@@ -216,9 +216,9 @@ func syncAtTerminal(t *testing.T) *fakeAPI {
 	f := &fakeAPI{validRefresh: "token"}
 	setup(t, f)
 	save(t, credentials.Keyring{}, "default", "uid", "token")
-	old := interactive
-	interactive = func() bool { return true }
-	t.Cleanup(func() { interactive = old })
+	old := d.interactive
+	d.interactive = func() bool { return true }
+	t.Cleanup(func() { d.interactive = old })
 	return f
 }
 

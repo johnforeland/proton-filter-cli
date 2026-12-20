@@ -31,7 +31,7 @@ func confirmChanges(title string, lines []string, sides []string, dirs map[strin
 		header = append(header, backupNote(side, dirs[side])...)
 	}
 	header = append(header, "")
-	i, _, ok := showScreen(header, []ui.Row{{Text: start}, {Text: "Back"}})
+	i, _, ok := d.showScreen(header, []ui.Row{{Text: start}, {Text: "Back"}})
 	return ok && i == 0
 }
 
@@ -87,7 +87,7 @@ func runCopy(args []string) int {
 	case err != nil:
 	case (len(wanted) > 0 || *all) && src == "":
 		err = fmt.Errorf("choose a direction: --from local --to proton, or --from proton --to local")
-	case len(wanted) == 0 && !*all && !interactive():
+	case len(wanted) == 0 && !*all && !d.interactive():
 		err = fmt.Errorf("name the rules to copy, or pass --all")
 	case *all && len(wanted) > 0:
 		err = fmt.Errorf("give rule names or --all, not both")
@@ -119,7 +119,7 @@ func runCopy(args []string) int {
 	} else {
 		plan, ok = pickCopy(b, src)
 		if !ok {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 	}
@@ -150,12 +150,12 @@ func runCopy(args []string) int {
 		return 0
 	}
 	if !*noConfirm {
-		if !interactive() {
+		if !d.interactive() {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
 			return 1
 		}
 		if !confirmChanges("Confirm copy", lines, plan.sides(), dirs, "Start copy now") {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 	} else {
@@ -234,7 +234,7 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
 	at := ui.GridPos{}
 	for {
-		ev, after, ok := showGrid(header, []string{"Name", "Local", "Proton", "Diff"}, rows, actions, at)
+		ev, after, ok := d.showGrid(header, []string{"Name", "Local", "Proton", "Diff"}, rows, actions, at)
 		rows, at = after, ev.Pos
 		switch {
 		case !ok || ev.Action == 1:
@@ -342,7 +342,7 @@ func runDelete(args []string) int {
 		err = fmt.Errorf("%q is not a side; use local, proton or both", *from)
 	case len(wanted) > 0 && *from == "":
 		err = fmt.Errorf("choose where to delete from: --from local, --from proton or --from both")
-	case len(wanted) == 0 && !interactive():
+	case len(wanted) == 0 && !d.interactive():
 		err = fmt.Errorf("name the rules to delete")
 	}
 	if err != nil {
@@ -379,7 +379,7 @@ func runDelete(args []string) int {
 			}
 		}
 	} else if plan, ok = pickDelete(b, *from); !ok {
-		skipPause = true
+		d.skipPause = true
 		return 0
 	}
 
@@ -402,12 +402,12 @@ func runDelete(args []string) int {
 		return 0
 	}
 	if !*noConfirm {
-		if !interactive() {
+		if !d.interactive() {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
 			return 1
 		}
 		if !confirmChanges("Confirm delete", lines, plan.sides(), dirs, "Delete now") {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 	} else {
@@ -460,7 +460,7 @@ func pickDelete(b both, only string) (deletePlan, bool) {
 	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
 	at := ui.GridPos{}
 	for {
-		ev, after, ok := showGrid(header, []string{"Name", "Local", "Proton", "Both"}, rows, actions, at)
+		ev, after, ok := d.showGrid(header, []string{"Name", "Local", "Proton", "Both"}, rows, actions, at)
 		rows, at = after, ev.Pos
 		if !ok || ev.Action == 1 {
 			return deletePlan{}, false

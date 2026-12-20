@@ -31,3 +31,17 @@ func WaitForKey() {
 	defer term.Restore(fd, state)
 	_, _ = os.Stdin.Read(make([]byte, 16))
 }
+
+// WaitForCAPTCHA prints the CAPTCHA link, after prefix, and waits for Enter.
+// It reads /dev/tty, which works even when stdin is not the terminal (as in
+// git hooks).
+func WaitForCAPTCHA(prefix, url string) error {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
+	}
+	defer tty.Close()
+	fmt.Fprintf(os.Stderr, "%sProton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", prefix, url)
+	_, err = bufio.NewReader(tty).ReadString('\n')
+	return err
+}

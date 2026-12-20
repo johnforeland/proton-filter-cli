@@ -9,9 +9,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
-// appDir is the app's folder; every profile has a folder in it. A variable so
-// tests can move it.
-var appDir = func() (string, error) {
+// defaultAppDir is the app's folder; every profile has a folder in it.
+func defaultAppDir() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -20,7 +19,7 @@ var appDir = func() (string, error) {
 }
 
 func configFile() (string, error) {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return "", err
 	}
@@ -28,7 +27,7 @@ func configFile() (string, error) {
 }
 
 func defaultConfig() (config.Config, error) {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return config.Config{}, err
 	}
@@ -36,7 +35,7 @@ func defaultConfig() (config.Config, error) {
 }
 
 func loadConfig() (config.Config, bool, error) {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return config.Config{}, false, err
 	}
@@ -44,7 +43,7 @@ func loadConfig() (config.Config, bool, error) {
 }
 
 func saveConfig(c config.Config) error {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return err
 	}
@@ -60,15 +59,19 @@ func profileFolder(profile string) (string, error) {
 	return folderOf(c, profile)
 }
 
-// folderOf is where one profile lives under c. For a single-profile setup it
-// names the command that changes that.
+// folderOf is where one profile lives under c.
 func folderOf(c config.Config, profile string) (string, error) {
 	dir, err := c.Folder(profile)
+	return dir, withHint(err)
+}
+
+// withHint names, in a single-profile error, the command that changes it.
+func withHint(err error) error {
 	var single *config.SingleProfileError
 	if errors.As(err, &single) {
-		return "", fmt.Errorf("this is a single-profile setup, so only the profile \"default\" exists (not %q); run '%s init' to change that", profile, prog())
+		return fmt.Errorf("this is a single-profile setup, so only the profile \"default\" exists (not %q); run '%s init' to change that", single.Profile, prog())
 	}
-	return dir, err
+	return err
 }
 
 // knownProfiles lists the profiles under the saved layout.
@@ -81,25 +84,27 @@ func knownProfiles() []string {
 }
 
 func settingsFile(profile string) (string, error) {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return "", err
 	}
-	return config.SettingsFile(app, profile)
+	file, err := config.SettingsFile(app, profile)
+	return file, withHint(err)
 }
 
 func loadSettings(profile string) (config.Settings, error) {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return config.Settings{}, err
 	}
-	return config.LoadSettings(app, profile)
+	set, err := config.LoadSettings(app, profile)
+	return set, withHint(err)
 }
 
 func saveSettings(profile string, s config.Settings) error {
-	app, err := appDir()
+	app, err := d.appDir()
 	if err != nil {
 		return err
 	}
-	return config.SaveSettings(app, profile, s)
+	return withHint(config.SaveSettings(app, profile, s))
 }

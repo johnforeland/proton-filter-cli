@@ -11,6 +11,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
 // command is one command, or a group of them. The help, the menu and
@@ -90,7 +92,7 @@ func menuRows(items []menuItem, focus string) []ui.Row {
 		case m.group != "":
 			rows = append(rows, ui.Row{Text: dim("[" + m.group + "]"), Title: true})
 		case m.act == "profile":
-			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+activeProfile+")")), Focus: m.label == focus})
+			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+d.activeProfile+")")), Focus: m.label == focus})
 		case len(m.args) == 0:
 			rows = append(rows, ui.Row{Text: m.label, Focus: m.label == focus})
 		default:
@@ -214,9 +216,6 @@ func init() {
 	setPaths(commands, "")
 }
 
-// helpOut is where help goes; a variable so tests can read it.
-var helpOut io.Writer = os.Stdout
-
 func prog() string { return filepath.Base(os.Args[0]) }
 
 // lookup finds a command by its full name, such as "sync".
@@ -256,21 +255,21 @@ func commandFor(args []string) *command {
 
 func dispatch(args []string) int {
 	if len(args) == 0 {
-		if interactive() {
+		if d.interactive() {
 			return runMenu()
 		}
-		printHelp(helpOut)
+		printHelp(d.helpOut)
 		return 0
 	}
 	switch args[0] {
 	case "-h", "--help":
-		printHelp(helpOut)
+		printHelp(d.helpOut)
 		return 0
 	case "help":
 		if len(args) > 1 {
 			return dispatch(append(append([]string{}, args[1:]...), "--help"))
 		}
-		printHelp(helpOut)
+		printHelp(d.helpOut)
 		return 0
 	}
 	if hint := movedTo(args); hint != "" {
@@ -324,7 +323,7 @@ func run(cs []command, group string, args []string) int {
 			return c.run(args[1:])
 		}
 		if len(args) == 1 || args[1] == "-h" || args[1] == "--help" {
-			printGroupHelp(helpOut, c)
+			printGroupHelp(d.helpOut, c)
 			return 0
 		}
 		return run(c.sub, c.path, args[1:])
@@ -482,7 +481,7 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
-		printCommandHelp(helpOut, lookup(c.name), fs)
+		printCommandHelp(d.helpOut, lookup(c.name), fs)
 		return 0, false
 	case err == nil && fs.NArg() > 0 && !c.allowArgs:
 		err = fmt.Errorf("unexpected argument %q", fs.Arg(0))
@@ -493,7 +492,7 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 		if c.file == "" {
 			c.file = os.Getenv("PROTON_CREDENTIALS_FILE")
 		}
-		err = checkProfile(c.profile)
+		err = credentials.CheckProfile(c.profile)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\nRun '%s %s --help' for usage.\n", err, prog(), c.name)
@@ -504,25 +503,21 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 
 // ---- menu ----
 
-// interactive reports whether there is a person at a terminal to ask. A
-// variable so tests can answer.
-var interactive = ui.Interactive
-
 // runMenu shows the menu until the person quits. After a command finishes
 // it comes back to the menu, on the same entry.
 func runMenu() int {
 	firstRun()
-	activeProfile = startProfile()
+	d.activeProfile = startProfile()
 	focus := ""
 	for {
-		i, _, ok := showScreen(nil, menuRows(menu, focus))
+		i, _, ok := d.showScreen(nil, menuRows(menu, focus))
 		if !ok {
 			return 0
 		}
 		chosen := chosenItem(menu, i)
 		focus = chosen.label
 		if chosen.act == "profile" {
-			activeProfile = chooseProfile(activeProfile)
+			d.activeProfile = chooseProfile(d.activeProfile)
 			continue
 		}
 		if len(chosen.args) == 0 {
@@ -530,36 +525,26 @@ func runMenu() int {
 		}
 		args := withProfile(chosen.args)
 		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
-		skipPause = false
+		d.skipPause = false
 		dispatch(args)
-		if skipPause {
+		if d.skipPause {
 			continue
 		}
 		// A blank line, then the prompt. waitForKey erases the prompt, so the
 		// menu starts right under the blank line.
 		fmt.Fprintln(os.Stderr)
-		waitForKey()
+		d.waitForKey()
 	}
 }
 
 // chosenItem is the menu item behind row i of menuRows.
 func chosenItem(items []menuItem, i int) menuItem { return items[i] }
 
-// skipPause is set by a command that the person cancelled, so the menu
-// comes straight back without "Press any key".
-var skipPause bool
-
-// waitForKey keeps a command's output on screen until the person presses a
-// key, so the menu doesn't push it away. A variable so tests can skip it.
-var waitForKey = ui.WaitForKey
-
 // ---- spinner ----
-
-var spinner ui.Spinner
 
 // spin shows msg with a spinner on stderr until stopSpinner is called, or the
 // next spin replaces it.
-func spin(msg string) { spinner.Start(msg) }
+func spin(msg string) { d.spinner.Start(msg) }
 
 // stopSpinner clears the spinner, if one is showing.
-func stopSpinner() { spinner.Stop() }
+func stopSpinner() { d.spinner.Stop() }

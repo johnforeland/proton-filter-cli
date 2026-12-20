@@ -32,9 +32,9 @@ type shown struct {
 func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
 	t.Helper()
 	var seen []shown
-	old := showScreen
-	t.Cleanup(func() { showScreen = old })
-	showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
+	old := d.showScreen
+	t.Cleanup(func() { d.showScreen = old })
+	d.showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
 		seen = append(seen, shown{header, append([]ui.Row(nil), rows...)})
 		if len(steps) == 0 {
 			t.Errorf("unexpected screen %q", plain(strings.Join(header, " / ")))
@@ -69,9 +69,9 @@ func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
 }
 
 func fixTime(t *testing.T) {
-	old := now
-	now = func() time.Time { return time.Date(2026, 12, 20, 14, 30, 5, 0, time.UTC) }
-	t.Cleanup(func() { now = old })
+	old := d.now
+	d.now = func() time.Time { return time.Date(2026, 12, 20, 14, 30, 5, 0, time.UTC) }
+	t.Cleanup(func() { d.now = old })
 }
 
 func TestSyncToProton_Screens(t *testing.T) {
@@ -121,7 +121,7 @@ func TestSyncToProton_Screens(t *testing.T) {
 	}
 
 	// The backup holds the cloud rules from before the sync.
-	app, _ := appDir()
+	app, _ := d.appDir()
 	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
 	if err != nil || string(b) != "keep;" {
 		t.Errorf("backup = %q, %v", b, err)
@@ -149,7 +149,7 @@ func TestSyncToProton_CancelAndBack(t *testing.T) {
 		screenStep{choose: "Back"},
 		screenStep{choose: "Cancel"},
 	)
-	skipPause = false
+	d.skipPause = false
 	stdout(t, func() {
 		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
@@ -158,10 +158,10 @@ func TestSyncToProton_CancelAndBack(t *testing.T) {
 	if len(f.mutations()) != 0 {
 		t.Errorf("cancel changed %v", f.mutations())
 	}
-	if !skipPause {
+	if !d.skipPause {
 		t.Error("cancel would still show 'Press any key'")
 	}
-	app, _ := appDir()
+	app, _ := d.appDir()
 	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
 		t.Error("a backup was made though nothing changed")
 	}
@@ -189,7 +189,7 @@ func TestSyncToProton_Flags(t *testing.T) {
 	}
 
 	f = syncAtTerminal(t)
-	interactive = func() bool { return false }
+	d.interactive = func() bool { return false }
 	stdout(t, func() {
 		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 1 {
 			t.Errorf("no terminal: exit = %d, want 1", exit)
@@ -223,7 +223,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
 		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
-	app, _ := appDir()
+	app, _ := d.appDir()
 	backup := contents(t, filepath.Join(app, "default", "backups", "local", "20261220T143005Z"))
 	if backup["old"] != "stop;" || backup["mine"] != "stop;" {
 		t.Errorf("backup = %q, want both local files as they were", backup)
@@ -231,7 +231,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 }
 
 func TestSync_DetailsTable(t *testing.T) {
-	colour = false
+	d.colour = false
 	p := &syncPlan{toProton: true, Plan: &syncer.Plan{
 		Creates: []item{{Name: "a", Source: "x"}, {Name: "b", Source: "x"}},
 		Updates: []item{{Name: "c", Source: "x\ny", Dest: "x"}},
@@ -270,7 +270,7 @@ func TestBackups_KeepsTheNewest(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
+	d.colour = false
 	stdout(t, func() {
 		if exit := runSettings([]string{"backups-kept", "3"}); exit != 0 {
 			t.Errorf("set: exit = %d", exit)

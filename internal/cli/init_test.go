@@ -16,9 +16,9 @@ import (
 // typed makes readLine return the given lines in turn.
 func typed(t *testing.T, lines ...string) {
 	t.Helper()
-	old := readLine
-	t.Cleanup(func() { readLine = old })
-	readLine = func(string) (string, error) {
+	old := d.readLine
+	t.Cleanup(func() { d.readLine = old })
+	d.readLine = func(string) (string, error) {
 		if len(lines) == 0 {
 			t.Error("unexpected question")
 			return "", os.ErrClosed
@@ -45,7 +45,7 @@ func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 // twoProfiles puts data for "default" and "work" in the app folder.
 func twoProfiles(t *testing.T) string {
 	t.Helper()
-	app, _ := appDir()
+	app, _ := d.appDir()
 	writeAt(t, filepath.Join(app, "default", "filters", "a.sieve"), "keep;")
 	writeAt(t, filepath.Join(app, "default", "backups", "proton", "x", "a.sieve"), "keep;")
 	writeAt(t, filepath.Join(app, "default", "settings.json"), `{"backups_kept":5}`)
@@ -55,7 +55,7 @@ func twoProfiles(t *testing.T) string {
 
 func TestFirstRun(t *testing.T) {
 	setup(t, &fakeAPI{})
-	app, _ := appDir()
+	app, _ := d.appDir()
 
 	// Outside a terminal it never asks and saves nothing.
 	firstRun()
@@ -77,7 +77,7 @@ func TestFirstRun(t *testing.T) {
 
 func TestChooseProfile(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
+	d.colour = false
 	twoProfiles(t)
 
 	// Picking one remembers it.
@@ -144,9 +144,9 @@ func TestStartProfile(t *testing.T) {
 }
 
 func TestMenu_ProfileEntry(t *testing.T) {
-	colour = false
-	activeProfile = "work"
-	t.Cleanup(func() { activeProfile = "default" })
+	d.colour = false
+	d.activeProfile = "work"
+	t.Cleanup(func() { d.activeProfile = "default" })
 	var found bool
 	for _, r := range menuRows(menu, "") {
 		if strings.HasPrefix(plain(r.Text), "profile") && strings.Contains(plain(r.Text), "Switch profile (now: work)") {
@@ -159,7 +159,7 @@ func TestMenu_ProfileEntry(t *testing.T) {
 	if got := withProfile([]string{"list"}); !slices.Equal(got, []string{"list", "--profile", "work"}) {
 		t.Errorf("args = %v", got)
 	}
-	activeProfile = "default"
+	d.activeProfile = "default"
 	if got := withProfile([]string{"list"}); !slices.Equal(got, []string{"list"}) {
 		t.Errorf("default profile adds %v", got)
 	}
@@ -168,9 +168,9 @@ func TestMenu_ProfileEntry(t *testing.T) {
 // answerPath makes the folder prompt return the given answers in turn.
 func answerPath(t *testing.T, answers ...string) {
 	t.Helper()
-	old := readPath
-	t.Cleanup(func() { readPath = old })
-	readPath = func(string) (string, error) {
+	old := d.readPath
+	t.Cleanup(func() { d.readPath = old })
+	d.readPath = func(string) (string, error) {
 		if len(answers) == 0 {
 			t.Error("unexpected folder question")
 			return "", os.ErrClosed
@@ -183,7 +183,7 @@ func answerPath(t *testing.T, answers ...string) {
 
 func TestInit_Flags(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
+	d.colour = false
 	root := t.TempDir()
 	stdout(t, func() {
 		for _, bad := range [][]string{
@@ -213,7 +213,7 @@ func TestInit_Flags(t *testing.T) {
 		t.Errorf("work folder = %q", got)
 	}
 	// It moves nothing, says where the old files are, and how to go back.
-	app, _ := appDir()
+	app, _ := d.appDir()
 	for _, want := range []string{"Nothing was moved", paths.Tilde(app), "init --app"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing from:\n%s", want, out)
@@ -270,12 +270,12 @@ func TestInit_Relative(t *testing.T) {
 
 func TestInit_Wizard(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
+	d.colour = false
 	cwd := t.TempDir()
 	t.Chdir(cwd)
 	real, _ := filepath.EvalSymlinks(cwd)
 	atTerminal(t)
-	app, _ := appDir()
+	app, _ := d.appDir()
 
 	answerPath(t, "mine")
 	seen := screenAnswers(t,
@@ -333,7 +333,7 @@ func TestInit_WizardAppFolderAsksNothingElse(t *testing.T) {
 	}
 	screenAnswers(t, screenStep{choose: "App folder"}, screenStep{choose: "Apply"})
 	stdout(t, func() { runInit(nil) })
-	app, _ := appDir()
+	app, _ := d.appDir()
 	if c, _, _ := loadConfig(); c.Root != app || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v", c)
 	}
@@ -344,9 +344,9 @@ func TestInit_WizardCancelAndBack(t *testing.T) {
 	atTerminal(t)
 	dir := t.TempDir()
 	var asked []string
-	old := readPath
-	t.Cleanup(func() { readPath = old })
-	readPath = func(string) (string, error) {
+	old := d.readPath
+	t.Cleanup(func() { d.readPath = old })
+	d.readPath = func(string) (string, error) {
 		asked = append(asked, "folder")
 		if len(asked) == 3 {
 			return "", io.EOF // Esc in the folder prompt
@@ -360,7 +360,7 @@ func TestInit_WizardCancelAndBack(t *testing.T) {
 		// the third prompt is Esc: back to the first question
 		screenStep{choose: "Cancel"},
 	)
-	skipPause = false
+	d.skipPause = false
 	stdout(t, func() {
 		if exit := runInit(nil); exit != 0 {
 			t.Errorf("exit = %d", exit)
@@ -369,8 +369,8 @@ func TestInit_WizardCancelAndBack(t *testing.T) {
 	if len(asked) != 3 {
 		t.Errorf("folder asked %d times, want 3", len(asked))
 	}
-	if _, exists, _ := loadConfig(); exists || !skipPause {
-		t.Errorf("cancelling saved a config (%v) or paused (%v)", exists, !skipPause)
+	if _, exists, _ := loadConfig(); exists || !d.skipPause {
+		t.Errorf("cancelling saved a config (%v) or paused (%v)", exists, !d.skipPause)
 	}
 }
 
@@ -397,7 +397,7 @@ func TestInit_EmptyPathIsTheCurrentFolder(t *testing.T) {
 
 func TestInitCommand_GoesBack(t *testing.T) {
 	setup(t, &fakeAPI{})
-	app, _ := appDir()
+	app, _ := d.appDir()
 	for _, tt := range []struct {
 		c    config.Config
 		want string
@@ -424,9 +424,9 @@ func TestInit_PromptShowsWhereYouAre(t *testing.T) {
 	}
 	t.Chdir(cwd)
 	var prompt string
-	old := readPath
-	t.Cleanup(func() { readPath = old })
-	readPath = func(p string) (string, error) { prompt = p; return "", io.EOF }
+	old := d.readPath
+	t.Cleanup(func() { d.readPath = old })
+	d.readPath = func(p string) (string, error) { prompt = p; return "", io.EOF }
 	screenAnswers(t, screenStep{choose: "Custom folder"}, screenStep{choose: "Cancel"})
 	stdout(t, func() { runInit(nil) })
 	if prompt != "Custom folder (from ~/work): " {
@@ -458,7 +458,7 @@ func stderrOf(t *testing.T, fn func()) string {
 // question. Back drops the last answer.
 func TestInit_WizardIsOneBlock(t *testing.T) {
 	setup(t, &fakeAPI{})
-	colour = false
+	d.colour = false
 	atTerminal(t)
 	dir := t.TempDir()
 	answerPath(t, dir)

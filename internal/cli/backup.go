@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
 
@@ -11,9 +10,6 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/internal/backup"
 )
-
-// now is a variable so tests can fix the time.
-var now = time.Now
 
 type event = backup.Event
 
@@ -23,7 +19,7 @@ func newChange(name, action, local, remote string) backup.Change {
 
 // backupDir is where a backup of side ("proton" or "local") made now goes.
 func backupDir(s config.Settings, side string) string {
-	return backup.Dir(s.BackupDir, side, now())
+	return backup.Dir(s.BackupDir, side, d.now())
 }
 
 // backupNote tells, on a confirmation screen, that a backup is made first
@@ -153,5 +149,5 @@ func (p *syncPlan) warning() string {
 
 // writeBackup saves a backup made now; see backup.Write.
 func writeBackup(dir string, kept int, scripts map[string]string, ev event) error {
-	return backup.Write(dir, kept, scripts, ev, now())
+	return backup.Write(dir, kept, scripts, ev, d.now())
 }

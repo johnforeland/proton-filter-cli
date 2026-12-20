@@ -13,10 +13,6 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
-// readLine asks for a line of text on the terminal. A variable so tests can
-// answer.
-var readLine = ui.ReadLine
-
 func runSettings(args []string) int {
 	fs, common := newFlagSet("settings")
 	common.allowArgs = true
@@ -46,7 +42,7 @@ func runSettings(args []string) int {
 	case len(rest) != 0:
 		fmt.Fprintf(os.Stderr, "error: use '%s settings <filters-path|backup-path|backups-kept> <value>'\n", prog())
 		return 1
-	case !interactive():
+	case !d.interactive():
 		printSettings(profile, s, file)
 		return 0
 	}
@@ -60,13 +56,13 @@ func runSettings(args []string) int {
 			{},
 			{Text: "Back"},
 		}
-		i, _, ok := showScreen(header, rows)
+		i, _, ok := d.showScreen(header, rows)
 		if !ok || i == 4 {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 		key := []string{"filters-path", "backup-path", "backups-kept"}[i]
-		value, err := readLine(key + " (empty keeps it): ")
+		value, err := d.readLine(key + " (empty keeps it): ")
 		if err != nil || strings.TrimSpace(value) == "" {
 			continue
 		}

@@ -25,7 +25,7 @@ func runLogin(args []string) int {
 	}
 	if !*password {
 		spin("Asking Proton for a code…")
-		creds, err := loginWithQR(apiBase, showQR)
+		creds, err := d.loginWithQR(d.apiBase, showQR)
 		stopSpinner()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
@@ -63,7 +63,7 @@ func runLogin(args []string) int {
 	}
 
 	spin("Signing in…")
-	creds, err := auth.LoginWithVerification(apiBase, username, pw, promptTOTP, waitForCAPTCHA)
+	creds, err := auth.LoginWithVerification(d.apiBase, username, pw, promptTOTP, waitForCAPTCHA)
 	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
@@ -81,9 +81,6 @@ func typedCode(qr string) string {
 	}
 	return parts[1]
 }
-
-// loginWithQR is a var so tests can replace the QR flow.
-var loginWithQR = auth.LoginWithQR
 
 // showQR draws the code to scan, on stderr so stdout stays clean.
 func showQR(code string) error {
@@ -126,15 +123,8 @@ func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 // waitForCAPTCHA prints the CAPTCHA link and waits for Enter. It reads
 // /dev/tty, which works even when stdin is not the terminal (as in git hooks).
 func waitForCAPTCHA(url string) error {
-	tty, err := os.Open("/dev/tty")
-	if err != nil {
-		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
-	}
-	defer tty.Close()
 	stopSpinner()
-	fmt.Fprintf(os.Stderr, "Proton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", url)
-	_, err = bufio.NewReader(tty).ReadString('\n')
-	return err
+	return ui.WaitForCAPTCHA("", url)
 }
 
 // promptTOTP asks for a two-factor code on the terminal.

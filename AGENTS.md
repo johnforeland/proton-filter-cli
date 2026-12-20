@@ -15,9 +15,10 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 
 ## Layout
 
-- `cmd/proton-filter`: the entry point; `internal/cli`: commands and menu, with `--profile` and `--credentials-file` on every command; `internal/protonhttp`: request headers shared by `pkg/api` and `pkg/auth`; `pkg/diff`: line diffs
+- `cmd/proton-filter`: the entry point only; `internal/cli`: commands, menu, help and flags (`--profile` and `--credentials-file` on every command). Everything it reaches outside itself (terminal, keyring, clock, app folder, API address) is a field of `deps` in `deps.go`; tests replace fields, never package variables
+- `internal/ui`: colours, tables, screens, grid, spinner and prompts, with no Proton knowledge; `internal/config`: profile folders, layout and settings; `internal/backup`: backups and `event.json`; `internal/paths`: `~` and folder helpers; `internal/protonhttp`: request headers shared by `pkg/api` and `pkg/auth`
 - `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA, QR login (session fork), token refresh
-- `pkg/credentials`: sessions per profile (keyring service name stays `proton-filter-cli`, so old sessions keep working); `pkg/sieve`: loading and offline lint (go-sieve pinned; `ProtonExtensions`); `pkg/syncer`: diff and apply
+- `pkg/credentials`: sessions per profile (keyring service name stays `proton-filter-cli`, so old sessions keep working); `pkg/sieve`: loading and offline lint (go-sieve pinned; `ProtonExtensions`); `pkg/syncer`: plan and apply, in both directions; `pkg/diff`: line diffs
 
 ## Rules
 

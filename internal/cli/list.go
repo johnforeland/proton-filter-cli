@@ -59,7 +59,7 @@ func showDiff(b both, name string) {
 		fmt.Println(l)
 	}
 	fmt.Println()
-	showScreen(nil, []ui.Row{{Text: "Back"}})
+	d.showScreen(nil, []ui.Row{{Text: "Back"}})
 }
 
 func runList(args []string) int {
@@ -109,7 +109,7 @@ func runList(args []string) int {
 		lines = append(lines, l)
 	}
 
-	if !interactive() {
+	if !d.interactive() {
 		var rows [][]string
 		for _, l := range lines {
 			rows = append(rows, []string{l.name, l.status, l.state, l.diff})
@@ -140,10 +140,10 @@ func runList(args []string) int {
 	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail"), ""}
 	at := ui.GridPos{}
 	for {
-		ev, _, ok := showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []ui.Row{{Text: "Back"}}, at)
+		ev, _, ok := d.showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []ui.Row{{Text: "Back"}}, at)
 		at = ev.Pos
 		if !ok || ev.Action == 0 {
-			skipPause = true
+			d.skipPause = true
 			return 0
 		}
 		showDiff(b, lines[ev.Pos.R].name)

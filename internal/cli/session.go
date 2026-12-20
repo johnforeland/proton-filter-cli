@@ -10,21 +10,16 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
-// apiBase is a variable only so tests can point it at a local server.
-var apiBase = api.DefaultAPIBase
-
 // Run runs the program with its arguments (without the program name) and
 // returns its exit code.
 func Run(args []string) int {
 	// One blank line before anything else, so output never sits against the
 	// shell prompt. Nothing else adds space at the start.
-	if interactive() {
+	if d.interactive() {
 		fmt.Fprintln(os.Stderr)
 	}
 	return dispatch(args)
 }
-
-var checkProfile = credentials.CheckProfile
 
 // store returns where sessions are kept: the system keyring, or a file only
 // when one was asked for.
@@ -32,11 +27,8 @@ func (c *commonFlags) store() credentials.Store {
 	if c.file != "" {
 		return credentials.File{Path: c.file}
 	}
-	return newKeyring()
+	return d.newKeyring()
 }
-
-// newKeyring is a variable so tests can use a fake store.
-var newKeyring = func() credentials.Store { return credentials.Keyring{} }
 
 // ---- helpers ----
 
@@ -63,7 +55,7 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 			return nil, false
 		}
 		fmt.Fprintln(os.Stderr, "Using PROTON_ACCESS_TOKEN, not a saved profile.")
-		return api.New(apiBase, envUID, envAccess, func() (string, error) {
+		return api.New(d.apiBase, envUID, envAccess, func() (string, error) {
 			return "", errAccessTokenExpired
 		}), true
 	}
@@ -82,7 +74,7 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 
 	uid, current := stored.UID, stored.RefreshToken
 	refresh := func() (string, error) {
-		access, rotated, err := auth.RefreshTokens(apiBase, uid, current)
+		access, rotated, err := auth.RefreshTokens(d.apiBase, uid, current)
 		if err != nil {
 			return "", err
 		}
@@ -101,7 +93,7 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 		fmt.Fprintf(os.Stderr, "If it has expired, run '%s login --profile %s'.\n", prog(), common.profile)
 		return nil, false
 	}
-	return api.New(apiBase, uid, access, refresh), true
+	return api.New(d.apiBase, uid, access, refresh), true
 }
 
 // errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,
