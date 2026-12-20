@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"text/tabwriter"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -28,17 +30,37 @@ type envVar struct{ name, usage string }
 
 var commands []command
 
-// menu lists what running the program with no arguments offers. Each entry
-// is a command line, run exactly as if it had been typed.
-var menu = []struct {
-	args  []string
-	short string
-}{
-	{[]string{"login"}, ""},
-	{[]string{"sync", "--dry-run"}, "Show what sync would change, without changing anything"},
-	{[]string{"sync"}, ""},
-	{[]string{"list"}, ""},
-	{[]string{"check"}, ""},
+// menu is what running the program with no arguments offers. An entry
+// either opens a submenu or runs a command line, exactly as if it had been
+// typed; the line is printed before it runs.
+var menu = []menuItem{
+	{label: "login", sub: []menuItem{
+		{label: "login qr", args: []string{"login"}, short: "Scan a QR code with a signed-in Proton app"},
+		{label: "login password", args: []string{"login", "--password"}, short: "Type your username, password and 2FA code"},
+	}},
+	{label: "list", args: []string{"list"}},
+	{label: "check", args: []string{"check"}},
+	{label: "sync", sub: []menuItem{
+		{label: "sync dry-run", args: []string{"sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
+		{label: "sync start", args: []string{"sync"}, short: "Show the changes, then ask before applying them"},
+	}},
+}
+
+type menuItem struct {
+	label string
+	short string     // defaults to the command's short description
+	args  []string   // the command line to run, or nil for a submenu
+	sub   []menuItem // the submenu
+}
+
+func (m menuItem) description() string {
+	if m.short != "" {
+		return m.short
+	}
+	if len(m.args) > 0 {
+		return lookup(m.args[0]).short
+	}
+	return lookup(m.label).short
 }
 
 var accessTokenEnv = []envVar{
@@ -68,9 +90,11 @@ func init() {
 				"--filters-dir; each file name is a filter name. Every script is checked\n" +
 				"offline, then by Proton, before anything changes. Filters with no local\n" +
 				"file are kept unless --delete is given.\n\n" +
+				"In a terminal, sync first shows how many filters it would create, change\n" +
+				"and remove, and asks before applying them; --yes skips the question.\n\n" +
 				"Each rotated session token is saved before anything else happens.",
 			env:      accessTokenEnv,
-			examples: []string{"sync --dry-run", "sync", "sync --delete --dry-run"},
+			examples: []string{"sync --dry-run", "sync", "sync --yes", "sync --delete --dry-run"},
 			run:      runSync,
 		},
 		{
@@ -109,7 +133,7 @@ func lookup(name string) *command {
 
 func dispatch(args []string) int {
 	if len(args) == 0 {
-		if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
+		if interactive() {
 			return runMenu()
 		}
 		printHelp(helpOut)
@@ -262,48 +286,81 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 
 // ---- menu ----
 
+// interactive reports whether there is a person at a terminal to ask.
+var interactive = func() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+}
+
+// runMenu shows the menu until the person quits. After a command finishes
+// it comes back to the main menu.
 func runMenu() int {
+	for {
+		args, ok := menuChoice(menu, "What do you want to run?")
+		if !ok {
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "$ %s %s\n", prog(), strings.Join(args, " "))
+		dispatch(args)
+		fmt.Fprintln(os.Stderr)
+	}
+}
+
+// menuChoice walks the menu from items and returns the chosen command line.
+// Esc in a submenu goes back up; at the top it quits.
+func menuChoice(items []menuItem, title string) ([]string, bool) {
+	for {
+		labels := menuLabels(items)
+		if title != "What do you want to run?" {
+			labels = append(labels, "back")
+		} else {
+			labels = append(labels, "quit")
+		}
+		i, ok := choose(title, labels)
+		if !ok || i == len(items) {
+			return nil, false
+		}
+		if items[i].sub == nil {
+			return items[i].args, true
+		}
+		if args, ok := menuChoice(items[i].sub, items[i].label+":"); ok {
+			return args, true
+		}
+	}
+}
+
+func menuLabels(items []menuItem) []string {
+	width := 0
+	for _, m := range items {
+		width = max(width, len(m.label))
+	}
+	labels := make([]string, len(items))
+	for i, m := range items {
+		labels[i] = fmt.Sprintf("%-*s  \x1b[2m%s\x1b[0m", width, m.label, m.description())
+	}
+	return labels
+}
+
+// choose asks the person to pick one of items. It is a variable so tests can
+// answer for them.
+var choose = func(title string, items []string) (int, bool) {
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
-		printHelp(helpOut)
-		return 0
+		return 0, false
 	}
-	items := make([]string, len(menu))
-	for i := range menu {
-		items[i] = menuLabel(i)
-	}
-	choice, ok := pick(os.Stdin, os.Stderr, items)
-	term.Restore(fd, state)
-	if !ok {
-		return 0
-	}
-	fmt.Fprintf(os.Stderr, "$ %s %s\n", prog(), strings.Join(menu[choice].args, " "))
-	return dispatch(menu[choice].args)
-}
-
-func menuLabel(i int) string {
-	m := menu[i]
-	short := m.short
-	if short == "" {
-		short = lookup(m.args[0]).short
-	}
-	width := 0
-	for _, o := range menu {
-		width = max(width, len(strings.Join(o.args, " ")))
-	}
-	return fmt.Sprintf("%-*s  %s", width, strings.Join(m.args, " "), short)
+	defer term.Restore(fd, state)
+	return pick(os.Stdin, os.Stderr, title, items)
 }
 
 // pick shows items and lets the person choose one with the arrow keys (or
 // j/k) and Enter. Esc, q or Ctrl+C cancels. The terminal must be in raw mode.
-func pick(in io.Reader, out io.Writer, items []string) (int, bool) {
+func pick(in io.Reader, out io.Writer, title string, items []string) (int, bool) {
 	sel := 0
 	draw := func(first bool) {
 		if !first {
 			fmt.Fprintf(out, "\x1b[%dA", len(items)+1)
 		}
-		fmt.Fprintf(out, "\r\x1b[J? What do you want to run?  \x1b[2m(↑/↓ to move, enter to run, esc to quit)\x1b[0m\r\n")
+		fmt.Fprintf(out, "\r\x1b[J\x1b[1m? %s\x1b[0m  \x1b[2m(↑/↓ to move, enter to choose, esc to go back)\x1b[0m\r\n", title)
 		for i, item := range items {
 			if i == sel {
 				fmt.Fprintf(out, "\x1b[36m> %s\x1b[0m\r\n", item)
@@ -337,5 +394,49 @@ func pick(in io.Reader, out io.Writer, items []string) (int, bool) {
 			return 0, false
 		}
 		draw(false)
+	}
+}
+
+// ---- spinner ----
+
+var spinMu sync.Mutex
+var spinStop func()
+
+// spin shows msg with a spinner on stderr until stopSpinner is called, or
+// the next spin replaces it. Nothing is shown when stderr isn't a terminal.
+func spin(msg string) {
+	stopSpinner()
+	if !term.IsTerminal(int(os.Stderr.Fd())) {
+		return
+	}
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+		t := time.NewTicker(80 * time.Millisecond)
+		defer t.Stop()
+		for i := 0; ; i++ {
+			fmt.Fprintf(os.Stderr, "\r\x1b[K\x1b[36m%s\x1b[0m %s", frames[i%len(frames)], msg)
+			select {
+			case <-done:
+				fmt.Fprint(os.Stderr, "\r\x1b[K")
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	spinMu.Lock()
+	spinStop = func() { close(done); <-finished }
+	spinMu.Unlock()
+}
+
+// stopSpinner clears the spinner, if one is showing.
+func stopSpinner() {
+	spinMu.Lock()
+	stop := spinStop
+	spinStop = nil
+	spinMu.Unlock()
+	if stop != nil {
+		stop()
 	}
 }

@@ -51,7 +51,9 @@ func runLogin(args []string) int {
 		return exit
 	}
 	if !*password {
+		spin("Asking Proton for a code…")
 		creds, err := loginWithQR(apiBase, showQR)
+		stopSpinner()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 			return 1
@@ -87,9 +89,9 @@ func runLogin(args []string) int {
 		return 1
 	}
 
-	fmt.Fprintln(os.Stderr, "Connecting to Proton Mail and performing SRP authentication…")
-
+	spin("Signing in…")
 	creds, err := auth.LoginWithVerification(apiBase, username, pw, promptTOTP, waitForCAPTCHA)
+	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
@@ -106,6 +108,7 @@ func showQR(code string) error {
 	if err != nil {
 		return fmt.Errorf("draw the QR code: %w", err)
 	}
+	stopSpinner()
 	fmt.Fprintln(os.Stderr, "Scan this with a Proton app that is signed in to the account:")
 	fmt.Fprintln(os.Stderr, "(Proton Mail on a phone: Settings, then Sign in on another device.)")
 	fmt.Fprintln(os.Stderr)
@@ -119,7 +122,8 @@ func showQR(code string) error {
 		fmt.Fprintln(os.Stderr, start+line+end)
 	}
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Waiting for approval (the code lasts 9 minutes). Ctrl+C stops.")
+	fmt.Fprintln(os.Stderr, "The code lasts 9 minutes. Ctrl+C stops.")
+	spin("Waiting for approval…")
 	return nil
 }
 
@@ -166,6 +170,7 @@ func waitForCAPTCHA(url string) error {
 		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
 	}
 	defer tty.Close()
+	stopSpinner()
 	fmt.Fprintf(os.Stderr, "Proton asks for a CAPTCHA. Open this link, solve it, then press Enter here:\n\n  %s\n\n", url)
 	_, err = bufio.NewReader(tty).ReadString('\n')
 	return err
@@ -176,6 +181,7 @@ func promptTOTP() (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return "", auth.ErrTwoFactorRequired
 	}
+	stopSpinner()
 	fmt.Fprint(os.Stderr, "Two-factor code: ")
 	return bufio.NewReader(os.Stdin).ReadString('\n')
 }
@@ -188,6 +194,7 @@ func runSync(args []string) int {
 	del := fs.Bool("delete", false, "Delete filters on Proton Mail that have no local file")
 	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
 	skipCheck := fs.Bool("skip-local-check", false, "Skip the offline check, if it rejects a script Proton accepts; Proton still checks every script")
+	yes := fs.Bool("yes", false, "Apply the changes without asking first")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
@@ -217,19 +224,74 @@ func runSync(args []string) int {
 		return 1
 	}
 
+	opts := syncer.Options{DryRun: *dryRun, Delete: *del}
+
+	// At a terminal, show what will change and ask first, unless --yes.
+	if !*dryRun && !*yes && interactive() {
+		spin("Comparing with Proton Mail…")
+		plan, err := syncer.Sync(local, client, syncer.Options{DryRun: true, Delete: *del})
+		stopSpinner()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
+			return 1
+		}
+		if len(plan.Errors) > 0 {
+			printChanges(plan, true)
+			return reportErrors(plan)
+		}
+		if !confirmSync(plan) {
+			fmt.Fprintln(os.Stderr, "Stopped. Nothing was changed.")
+			return 0
+		}
+	}
+
 	if *dryRun {
 		fmt.Fprintln(os.Stderr, "Dry run — no changes will be applied.")
 		fmt.Fprintln(os.Stderr, "")
+		spin("Comparing with Proton Mail…")
+	} else {
+		spin("Syncing…")
 	}
-
-	result, err := syncer.Sync(local, client, syncer.Options{DryRun: *dryRun, Delete: *del})
+	result, err := syncer.Sync(local, client, opts)
+	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
 		return 1
 	}
 
 	printChanges(result, *dryRun)
+	return reportErrors(result)
+}
 
+// confirmSync shows how many filters a sync would create, update and delete,
+// and asks whether to go on. "View details" lists them and asks again.
+func confirmSync(plan *syncer.Result) bool {
+	counts := map[syncer.Action]int{}
+	for _, c := range plan.Changes {
+		counts[c.Action]++
+	}
+	if counts[syncer.ActionCreate]+counts[syncer.ActionUpdate]+counts[syncer.ActionDelete] == 0 {
+		printChanges(plan, true)
+		return false
+	}
+	summary := fmt.Sprintf("%d new, %d changed, %d removed", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete])
+	if n := counts[syncer.ActionUnmanaged]; n > 0 {
+		summary += fmt.Sprintf(" (%d on Proton with no local file %s kept)", n, plural(n, "is", "are"))
+	}
+	for {
+		i, ok := choose("Sync: "+summary+". Go ahead?", []string{"Start sync", "View details", "Stop"})
+		switch {
+		case !ok || i == 2:
+			return false
+		case i == 0:
+			return true
+		}
+		printChanges(plan, true)
+		fmt.Fprintln(os.Stderr)
+	}
+}
+
+func reportErrors(result *syncer.Result) int {
 	if len(result.Errors) > 0 {
 		fmt.Fprintln(os.Stderr, "\nErrors encountered during sync:")
 		for _, e := range result.Errors {
@@ -302,7 +364,9 @@ func runList(args []string) int {
 		return 1
 	}
 
+	spin("Loading filters…")
 	filters, err := client.ListFilters()
+	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: listing filters: %v\n", err)
 		return 1
@@ -382,7 +446,9 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 		return access, nil
 	}
 
+	spin("Signing in…")
 	access, err := refresh()
+	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: session for profile %q: %v\n", common.profile, err)
 		fmt.Fprintf(os.Stderr, "If it has expired, run '%s login --profile %s'.\n", prog(), common.profile)

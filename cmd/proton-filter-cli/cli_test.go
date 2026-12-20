@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
 func captureHelp(t *testing.T) *bytes.Buffer {
@@ -71,21 +76,154 @@ func TestDispatch_Unknown(t *testing.T) {
 	}
 }
 
-// Every menu entry is a command line that runs as typed.
+// Every menu entry that runs something is a command line that runs as typed.
 func TestMenu_EntriesAreCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for i, m := range menu {
-		if lookup(m.args[0]) == nil {
-			t.Fatalf("menu entry %v: no such command", m.args)
+	var walk func(items []menuItem)
+	walk = func(items []menuItem) {
+		for _, m := range items {
+			if m.sub != nil {
+				if m.args != nil {
+					t.Errorf("menu entry %q has both a submenu and a command", m.label)
+				}
+				walk(m.sub)
+				continue
+			}
+			if len(m.args) == 0 || lookup(m.args[0]) == nil {
+				t.Fatalf("menu entry %q: no such command %v", m.label, m.args)
+			}
+			// Flags parse in order, so a bad one fails before --help is reached.
+			if exit := dispatch(append(append([]string{}, m.args...), "--help")); exit != 0 {
+				t.Errorf("menu entry %q: %v doesn't parse", m.label, m.args)
+			}
 		}
-		// Flags parse in order, so a bad one fails before --help is reached.
-		if exit := dispatch(append(append([]string{}, m.args...), "--help")); exit != 0 {
-			t.Errorf("menu entry %v doesn't parse", m.args)
+	}
+	walk(menu)
+
+	var top []string
+	for _, m := range menu {
+		top = append(top, m.label)
+	}
+	if want := []string{"login", "list", "check", "sync"}; !slices.Equal(top, want) {
+		t.Errorf("main menu = %v, want %v", top, want)
+	}
+}
+
+// answer makes choose pick the given entries, in order, by label.
+func answer(t *testing.T, picks ...string) *[]string {
+	t.Helper()
+	var titles []string
+	old := choose
+	t.Cleanup(func() { choose = old })
+	choose = func(title string, items []string) (int, bool) {
+		titles = append(titles, title)
+		if len(picks) == 0 {
+			return 0, false
 		}
-		if label := menuLabel(i); !strings.HasPrefix(label, strings.Join(m.args, " ")) {
-			t.Errorf("label %q doesn't start with the command line", label)
+		want := picks[0]
+		picks = picks[1:]
+		for i, item := range items {
+			if strings.HasPrefix(item, want) {
+				return i, true
+			}
 		}
+		t.Fatalf("%q: no entry %q in %q", title, want, items)
+		return 0, false
+	}
+	return &titles
+}
+
+func TestMenuChoice(t *testing.T) {
+	for _, tt := range []struct {
+		picks []string
+		want  []string
+	}{
+		{[]string{"login", "login qr"}, []string{"login"}},
+		{[]string{"login", "login password"}, []string{"login", "--password"}},
+		{[]string{"sync", "sync dry-run"}, []string{"sync", "--dry-run"}},
+		{[]string{"sync", "sync start"}, []string{"sync"}},
+		{[]string{"list"}, []string{"list"}},
+		{[]string{"sync", "back", "check"}, []string{"check"}},
+	} {
+		answer(t, tt.picks...)
+		got, ok := menuChoice(menu, "What do you want to run?")
+		if !ok || !slices.Equal(got, tt.want) {
+			t.Errorf("%v: got %v, %v; want %v", tt.picks, got, ok, tt.want)
+		}
+	}
+	answer(t, "quit")
+	if _, ok := menuChoice(menu, "What do you want to run?"); ok {
+		t.Error("quit chose something")
+	}
+}
+
+func syncAtTerminal(t *testing.T) *fakeAPI {
+	t.Helper()
+	f := &fakeAPI{validRefresh: "token"}
+	setup(t, f)
+	save(t, credentials.Keyring{}, "default", "uid", "token")
+	old := interactive
+	interactive = func() bool { return true }
+	t.Cleanup(func() { interactive = old })
+	return f
+}
+
+func TestSync_AsksFirst(t *testing.T) {
+	dir := writeFilters(t, "new")
+
+	f := syncAtTerminal(t)
+	titles := answer(t, "Stop")
+	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+		t.Errorf("stop: exit = %d", exit)
+	}
+	if m := f.mutations(); len(m) != 0 {
+		t.Errorf("stop: changed %v", m)
+	}
+	if len(*titles) != 1 || !strings.Contains((*titles)[0], "1 new, 0 changed, 0 removed (1 on Proton with no local file is kept)") {
+		t.Errorf("question = %q", *titles)
+	}
+
+	f = syncAtTerminal(t)
+	answer(t, "View details", "View details", "Start sync")
+	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+		t.Errorf("start: exit = %d", exit)
+	}
+	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
+		t.Errorf("start: mutations = %v, want one POST", m)
+	}
+
+	f = syncAtTerminal(t)
+	titles = answer(t)
+	if exit := runSync([]string{"--filters-dir", dir, "--yes"}); exit != 0 {
+		t.Errorf("--yes: exit = %d", exit)
+	}
+	if len(*titles) != 0 || len(f.mutations()) != 1 {
+		t.Errorf("--yes: asked %q, mutations %v", *titles, f.mutations())
+	}
+
+	f = syncAtTerminal(t)
+	titles = answer(t)
+	if exit := runSync([]string{"--filters-dir", dir, "--dry-run"}); exit != 0 {
+		t.Errorf("--dry-run: exit = %d", exit)
+	}
+	if len(*titles) != 0 || len(f.mutations()) != 0 {
+		t.Errorf("--dry-run: asked %q, mutations %v", *titles, f.mutations())
+	}
+}
+
+func TestSync_NothingToDoDoesntAsk(t *testing.T) {
+	f := syncAtTerminal(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "old.sieve"), []byte("keep;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	titles := answer(t)
+	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+		t.Errorf("exit = %d", exit)
+	}
+	if len(*titles) != 0 || len(f.mutations()) != 0 {
+		t.Errorf("asked %q, mutations %v", *titles, f.mutations())
 	}
 }
 
@@ -122,7 +260,7 @@ func TestPick(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			got, ok := pick(&tt.keys, &out, items)
+			got, ok := pick(&tt.keys, &out, "title", items)
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("pick = %d, %v; want %d, %v", got, ok, tt.want, tt.ok)
 			}

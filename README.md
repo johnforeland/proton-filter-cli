@@ -44,7 +44,7 @@ make build
 
 ## CLI usage
 
-Run `proton-filter-cli` with no arguments to pick a command from a menu (arrow keys, then Enter). Each entry is a command you could type, and it's printed before it runs. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> --help` shows a command's flags.
+Run `proton-filter-cli` with no arguments to pick a command from a menu: **login** (QR code or password), **list**, **check** and **sync** (dry run, or start). Use the arrow keys and Enter; Esc goes back. Each entry is a command you could type, and it's printed before it runs. When it finishes, you're back at the menu. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> --help` shows a command's flags.
 
 ### 1. Login (one-time setup)
 
@@ -70,12 +70,14 @@ The session (an account ID and a refresh token, never your password) is saved in
 # Preview changes (no mutations):
 proton-filter-cli sync --dry-run --filters-dir ./filters
 
-# Apply changes:
+# Apply changes (in a terminal, asks first):
 proton-filter-cli sync --filters-dir ./filters
 
 # Also delete server filters that have no local file:
 proton-filter-cli sync --delete --filters-dir ./filters
 ```
+
+In a terminal, `sync` first works out what would change and shows it as a count (new, changed and removed filters). Then choose **Start sync**, **View details** to see each filter, or **Stop**. `--yes` skips the question; outside a terminal, as in scripts, it never asks.
 
 `--delete` also removes filters you made in Proton Mail itself. It refuses to run if the folder has no `.sieve` files. Deletes are applied first, so a rename works even on Proton's free plan, which allows one active filter.
 
