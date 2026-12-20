@@ -32,7 +32,7 @@ or
 go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest
 ```
 
-or use a binary from the [releases page](https://github.com/johnforeland/proton-filter-cli/releases). Building needs Go 1.26.3 or newer.
+or use a binary from the [releases page](https://github.com/johnforeland/proton-filter-cli/releases).
 
 ## Quick start
 
