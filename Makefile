@@ -3,7 +3,7 @@ VERSION    := $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/
 LDFLAGS    := -X github.com/johnforeland/proton-filter-cli/internal/cli.version=$(VERSION)
 FILTERS_DIR ?= ./examples
 
-.PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run list setup
+.PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run list setup demo
 
 ## Configure local git hooks (run once after cloning).
 setup:
@@ -50,3 +50,11 @@ sync-dry-run: build
 ## Compare the test account's filters with FILTERS_DIR.
 list: build
 	./$(BINARY) list --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+
+## Re-render docs/demo-sync.gif and docs/demo-login.gif. Needs vhs and
+## gifsicle. Runs a demo build (tag 'demo') against a mock Proton on
+## 127.0.0.1: no real profile, keyring or network. Run it whenever a command,
+## flag, prompt or menu entry changes.
+DEMOS := sync login
+demo:
+	for d in $(DEMOS); do vhs demo/$$d.tape && gifsicle -O3 --lossy=30 --colors 128 docs/demo-$$d.gif -o docs/demo-$$d.gif || exit 1; done

@@ -7,20 +7,7 @@
 
 Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them in either direction.
 
-```console
-$ proton-filter sync --from local --to proton
-Sync local → Proton
-
-  [x] Create 5 rules
-  [x] Update 2 rules
-  [ ] Delete 2 rules that only exist in Proton
-
-  Go to confirmation
-  Verify with a dry-run
-
-  View details
-> Cancel
-```
+<img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, the delete is unticked, and the sync is confirmed" />
 
 - One `.sieve` file per filter; the file name is the filter's name.
 - Every change is shown and asked about first, and each side is backed up before it changes.
@@ -39,11 +26,18 @@ or
 curl -fsSL https://raw.githubusercontent.com/johnforeland/proton-filter-cli/main/scripts/install.sh | sh
 ```
 
-or `go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest`, or a binary from the [releases page](https://github.com/johnforeland/proton-filter-cli/releases). Building needs Go 1.26.3 or newer.
+or
+
+```bash
+go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest
+```
+
+or use a binary from the [releases page](https://github.com/johnforeland/proton-filter-cli/releases). Building needs Go 1.26.3 or newer.
 
 ## Quick start
 
 ```bash
+proton-filter                                       # interactive menu
 proton-filter init                                  # where your .sieve files and backups live
 proton-filter login                                 # scan the QR code with the Proton app
 proton-filter copy --from proton --to local --all   # copy your existing filters to files
@@ -51,7 +45,7 @@ proton-filter list                                  # compare Proton with the fi
 proton-filter sync --from local --to proton         # make Proton match the files
 ```
 
-Run `proton-filter` with no arguments for a menu; each entry is a command that is printed before it runs. `proton-filter <command> --help` shows every flag.
+<img src="docs/demo-login.gif" width="800" alt="proton-filter login: a QR code is shown, and the session is saved once a signed-in Proton app approves it" />
 
 ## Commands
 
@@ -68,11 +62,9 @@ Run `proton-filter` with no arguments for a menu; each entry is a command that i
 | `init` | Choose where filters and backups are stored |
 | `update` | Install the newest release |
 
-Outside a terminal, nothing changes without `--no-confirm`. `sync` also takes `--dry-run`, `--no-create`, `--no-update` and `--no-delete`. Syncing to Proton deletes filters made in Proton itself unless you pass `--no-delete`.
-
 ## Backups
 
-`sync`, `copy`, `delete` and `restore` first back up each side they change, to `<profile folder>/backups/<local|proton>/<utc time>/`: every filter on that side, plus an `event.json` saying what ran and what changed. `restore` lists them. `backups-kept` (default 10) limits how many are kept per side.
+`sync`, `copy` and `delete` will make a backup before any change. Use `restore` to go back in time to a specific snapshot. Default is 10 backups stored.
 
 ## Profiles and settings
 
@@ -100,9 +92,7 @@ Proton supports these extensions: `fileinto`, `imap4flags`, `environment`, `vari
 
 ## Security
 
-Proton has no scoped API tokens, so any session can reach the whole account. This tool limits what it does instead: its API client only touches filters, your password is never stored, the saved refresh token is replaced on every use, and credentials are never printed. Revoke the session any time under [Security settings](https://account.proton.me/u/0/mail/security).
-
-Any program running as you can read the keyring. Give coding agents and scripts a separate profile on a test account.
+Proton has no scoped API tokens, so any session can reach the whole account. This tool limits what it does instead: its API client only touches filters, your password is never stored, the saved refresh token is replaced on every use, and credentials are never printed. Refresh tokens are stored in your OS Keychain, and any program running as you can read the keyring. Revoke the session any time under [Security settings](https://account.proton.me/u/0/mail/security).
 
 The install script and `update` check downloads against the release's checksums. Set `PROTON_FILTER_VERIFY=1` when installing to also verify the checksums file's signature with `gh attestation verify`.
 

@@ -1,0 +1,57 @@
+package main
+
+import (
+	"net/http/httptest"
+	"testing"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/pkg/auth"
+)
+
+// The mock has to keep answering what pkg/api sends, or the demo breaks.
+func TestMockServesTheAPIClient(t *testing.T) {
+	s := &store{}
+	s.add("seeded", "require [\"fileinto\"];\n", 1)
+	srv := httptest.NewServer(s.handler())
+	defer srv.Close()
+	c := api.New(srv.URL, "demo-uid", "demo-access-1", nil)
+
+	if err := c.ValidateSieve("require [];"); err != nil {
+		t.Fatal(err)
+	}
+	made, err := c.CreateFilter("one", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpdateFilter(made.ID, "one", "y", api.StatusEnabled); err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.ListFilters()
+	if err != nil || len(list) != 2 || list[1].Sieve != "y" {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if err := c.DeleteFilter(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = c.ListFilters(); len(list) != 1 {
+		t.Fatalf("after delete: %+v", list)
+	}
+	if _, err := api.New(srv.URL, "demo-uid", "bad", nil).ListFilters(); err == nil {
+		t.Fatal("a bad token was accepted")
+	}
+}
+
+// And what pkg/auth sends for a QR login.
+func TestMockApprovesAQRLogin(t *testing.T) {
+	srv := httptest.NewServer((&store{}).handler())
+	defer srv.Close()
+
+	shown := ""
+	creds, err := auth.LoginWithQR(srv.URL, func(code string) error { shown = code; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown == "" || creds.UID != "demo-uid" || creds.RefreshToken == "" {
+		t.Fatalf("shown %q, credentials %+v", shown, creds)
+	}
+}

@@ -72,4 +72,7 @@ func defaultDeps() deps {
 // d is the one set of dependencies the package runs with.
 var d deps
 
-func init() { d = defaultDeps() }
+func init() {
+	d = defaultDeps()
+	demoDeps(&d)
+}
