@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
 )
 
 // DefaultAPIBase is the Proton Mail API base URL.
@@ -77,12 +79,8 @@ func (c *Client) doOnce(method, path string, body interface{}) (*http.Response, 
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.accessToken)
-	req.Header.Set("x-pm-uid", c.uid)
 	req.Header.Set("Accept", "application/vnd.protonmail.v1+json")
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
+	protonhttp.Prepare(req, c.uid, body != nil)
 
 	return c.http.Do(req)
 }

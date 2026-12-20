@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
 )
 
 // Signing in with a QR code ("Sign in on another device" in the Proton apps).
@@ -138,10 +140,12 @@ func call(client *http.Client, method, url string, as *session, headers map[stri
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	uid := ""
 	if as != nil {
-		req.Header.Set("x-pm-uid", as.UID)
+		uid = as.UID
+	}
+	protonhttp.Prepare(req, uid, true)
+	if as != nil {
 		req.Header.Set("Authorization", "Bearer "+as.AccessToken)
 	}
 	for k, v := range headers {

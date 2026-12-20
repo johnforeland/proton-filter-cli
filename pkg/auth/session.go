@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
 )
 
 // refreshRequest is the body for POST /auth/v4/refresh.
@@ -48,9 +50,7 @@ func RefreshTokens(apiBase, uid, refreshToken string) (newAccessToken, newRefres
 	if err != nil {
 		return "", "", fmt.Errorf("build refresh request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-pm-uid", uid)
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	protonhttp.Prepare(req, uid, true)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)

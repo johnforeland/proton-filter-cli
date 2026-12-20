@@ -18,7 +18,7 @@ Before opening a pull request, run `go vet ./...` and `gofmt -l .` (it should pr
 
 `go test ./...` runs offline: HTTP is faked with `httptest`, and the keyring with go-keyring's mock.
 
-`cmd/proton-filter/live_test.go` (build tag `live`) runs against a real Proton account in CI. **It deletes every filter on that account**, so only ever point it at a test account made for it.
+`internal/cli/live_test.go` (build tag `live`) runs against a real Proton account in CI. **It deletes every filter on that account**, so only ever point it at a test account made for it.
 
 ### Integration tests on your own fork (optional)
 

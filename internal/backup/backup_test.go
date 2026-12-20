@@ -1,0 +1,51 @@
+package backup
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestWrite_SavesScriptsAndEventAndPrunes(t *testing.T) {
+	base := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	var first string
+	for i := 0; i < 3; i++ {
+		dir := Dir(base, "proton", at.Add(time.Duration(i)*time.Second))
+		if i == 0 {
+			first = dir
+		}
+		ev := Event{Event: "sync", Side: "proton", Changes: []Change{NewChange("a", "update", "x", "y")}}
+		if err := Write(dir, 2, map[string]string{"a": "keep;", "../bad": "stop;"}, ev, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(first); err == nil {
+		t.Error("the oldest backup was kept")
+	}
+	entries, _ := os.ReadDir(filepath.Join(base, "proton"))
+	if len(entries) != 2 {
+		t.Fatalf("kept %d backups, want 2", len(entries))
+	}
+	dir := filepath.Join(base, "proton", entries[1].Name())
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.sieve")); string(b) != "keep;" {
+		t.Errorf("a.sieve = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "..%2Fbad.sieve")); err != nil {
+		t.Errorf("an unsafe name wasn't escaped: %v", err)
+	}
+	var ev Event
+	data, _ := os.ReadFile(filepath.Join(dir, "event.json"))
+	if err := json.Unmarshal(data, &ev); err != nil || ev.Time != "2026-01-02T03:04:05Z" || len(ev.Changes) != 1 {
+		t.Errorf("event = %+v, %v", ev, err)
+	}
+}
+
+func TestDir_IsUTC(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))
+	if got, want := Dir("/b", "local", at), "/b/local/20260102T020405Z"; got != want {
+		t.Errorf("Dir = %q, want %q", got, want)
+	}
+}

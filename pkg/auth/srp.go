@@ -14,6 +14,8 @@ import (
 	"time"
 
 	srp "github.com/ProtonMail/go-srp"
+
+	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
 )
 
 const srpBitLength = 2048
@@ -230,9 +232,7 @@ func completeTwoFactor(client *http.Client, apiBase string, creds *Credentials, 
 	if err != nil {
 		return fmt.Errorf("build two-factor request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
-	req.Header.Set("x-pm-uid", creds.UID)
+	protonhttp.Prepare(req, creds.UID, true)
 	req.Header.Set("Authorization", "Bearer "+creds.AccessToken)
 
 	resp, err := client.Do(req)
@@ -284,8 +284,7 @@ func getAuthInfo(client *http.Client, apiBase, username, hvToken string) (*authI
 	if err != nil {
 		return nil, fmt.Errorf("build auth info request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	protonhttp.Prepare(req, "", true)
 	setHumanVerification(req, hvToken)
 
 	resp, err := client.Do(req)
@@ -327,8 +326,7 @@ func sendAuthRequest(
 	if err != nil {
 		return nil, fmt.Errorf("build auth request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-pm-appversion", "web-mail@5.0.999.999")
+	protonhttp.Prepare(req, "", true)
 	setHumanVerification(req, hvToken)
 
 	resp, err := client.Do(req)

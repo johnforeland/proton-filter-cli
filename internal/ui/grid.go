@@ -1,0 +1,261 @@
+package ui
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"golang.org/x/term"
+)
+
+// A grid is rows of cells with a cursor that moves between them, followed by
+// action rows. Checkboxes in one Row work like radio buttons: ticking one
+// clears the others in that Row.
+
+type CellKind int
+
+const (
+	CellText   CellKind = iota // shown, never chosen
+	CellCheck                  // a checkbox
+	CellButton                 // chosen with Enter
+)
+
+type Cell struct {
+	Text     string
+	Kind     CellKind
+	On       bool
+	Disabled bool
+}
+
+func (c Cell) Active() bool { return c.Kind != CellText && !c.Disabled }
+
+func (c Cell) shown() string {
+	if c.Kind == CellCheck {
+		if c.On {
+			return "[x]"
+		}
+		return "[ ]"
+	}
+	return c.Text
+}
+
+// GridPos is the cursor: r counts the rows, then the actions.
+type GridPos struct{ R, C int }
+
+// GridEvent says what ended the grid: an action Row (action >= 0) or a button
+// Cell at pos.
+type GridEvent struct {
+	Pos    GridPos
+	Action int
+}
+
+// ShowGrid shows the grid on the terminal. It returns what
+// was chosen, the cells as the person left them, and false on Esc.
+func ShowGrid(st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos) (GridEvent, [][]Cell, bool) {
+	fd := int(os.Stdin.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return GridEvent{}, rows, false
+	}
+	defer term.Restore(fd, state)
+	return Grid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth())
+}
+
+// grid shows header lines, a Row of column titles, the rows and the actions.
+// Arrows (or hjkl) move, Space ticks a checkbox or presses a button, Enter
+// does the same or chooses an action, and Esc, q or Ctrl+C goes back. The
+// terminal must be in raw mode.
+func Grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int) (GridEvent, [][]Cell, bool) {
+	cp := make([][]Cell, len(rows))
+	for i, r := range rows {
+		cp[i] = append([]Cell(nil), r...)
+	}
+	rows = cp
+	total := len(rows) + len(actions)
+
+	active := func(p GridPos) bool {
+		if p.R < len(rows) {
+			return p.C >= 0 && p.C < len(rows[p.R]) && rows[p.R][p.C].Active()
+		}
+		return p.C == 0 && actions[p.R-len(rows)].Selectable()
+	}
+	nearest := func(r, c int) (GridPos, bool) {
+		best, found := GridPos{}, false
+		width := 1
+		if r < len(rows) {
+			width = len(rows[r])
+		}
+		for k := 0; k < width; k++ {
+			if p := (GridPos{r, k}); active(p) && (!found || abs(k-c) < abs(best.C-c)) {
+				best, found = p, true
+			}
+		}
+		return best, found
+	}
+	pos := at
+	if !active(pos) {
+		pos = GridPos{}
+		for r := 0; r < total; r++ {
+			if p, ok := nearest(r, 0); ok {
+				pos = p
+				break
+			}
+		}
+	}
+	vertical := func(step int) {
+		for i := 1; i <= total; i++ {
+			r := (pos.R + step*i%total + total) % total
+			if p, ok := nearest(r, pos.C); ok {
+				pos = p
+				return
+			}
+		}
+	}
+	horizontal := func(step int) {
+		if pos.R >= len(rows) {
+			return
+		}
+		for c := pos.C + step; c >= 0 && c < len(rows[pos.R]); c += step {
+			if active(GridPos{pos.R, c}) {
+				pos.C = c
+				return
+			}
+		}
+	}
+
+	// Column widths; the first column gives way on a narrow terminal.
+	widths := make([]int, len(cols))
+	for i, t := range cols {
+		widths[i] = VisibleLen(t)
+	}
+	for _, r := range rows {
+		for i, c := range r {
+			widths[i] = max(widths[i], VisibleLen(c.shown()))
+		}
+	}
+	others := 0
+	for _, w := range widths[1:] {
+		others += w + 3
+	}
+	widths[0] = min(widths[0], max(10, width-others-4))
+
+	build := func() []string {
+		var lines []string
+		lines = append(lines, header...)
+		var b strings.Builder
+		b.WriteString("  ")
+		for i, t := range cols {
+			b.WriteString(st.Bold(t) + strings.Repeat(" ", max(0, widths[i]-VisibleLen(t))) + "   ")
+		}
+		lines = append(lines, strings.TrimRight(b.String(), " "))
+		for r, cells := range rows {
+			b.Reset()
+			if pos.R == r {
+				b.WriteString("\x1b[36m>\x1b[0m ")
+			} else {
+				b.WriteString("  ")
+			}
+			for c, cl := range cells {
+				text := cl.shown()
+				if c == 0 {
+					text = Fit(text, widths[0])
+				}
+				pad := strings.Repeat(" ", max(0, widths[c]-VisibleLen(text)))
+				switch {
+				case pos.R == r && pos.C == c:
+					text = "\x1b[7m" + text + "\x1b[0m"
+				case cl.Disabled || cl.Kind == CellText:
+					text = "\x1b[2m" + Plain(text) + "\x1b[0m"
+					if cl.Kind == CellText && ansi.MatchString(cl.Text) {
+						text = cl.Text
+					}
+				}
+				b.WriteString(text + pad + "   ")
+			}
+			lines = append(lines, strings.TrimRight(b.String(), " "))
+		}
+		lines = append(lines, "")
+		for i, a := range actions {
+			text := a.Text
+			switch {
+			case a.Text == "":
+			case pos.R == len(rows)+i:
+				text = "\x1b[36m>\x1b[0m " + text
+			default:
+				text = "  " + text
+			}
+			lines = append(lines, text)
+		}
+		return lines
+	}
+
+	height := len(build())
+	draw := func(first bool) {
+		if !first {
+			fmt.Fprintf(out, "\x1b[%dA", height)
+		}
+		fmt.Fprint(out, "\r\x1b[J")
+		for _, l := range build() {
+			fmt.Fprintf(out, "%s\r\n", l)
+		}
+	}
+	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", height) }
+
+	fmt.Fprint(out, "\x1b[?25l")
+	defer fmt.Fprint(out, "\x1b[?25h")
+	draw(true)
+	buf := make([]byte, 16)
+	for {
+		n, err := in.Read(buf)
+		if err != nil || n == 0 {
+			clear()
+			return GridEvent{Pos: pos, Action: -1}, rows, false
+		}
+		switch key := string(buf[:n]); key {
+		case "\x1b[A", "\x1bOA", "k":
+			vertical(-1)
+		case "\x1b[B", "\x1bOB", "j":
+			vertical(1)
+		case "\x1b[D", "\x1bOD", "h":
+			horizontal(-1)
+		case "\x1b[C", "\x1bOC", "l":
+			horizontal(1)
+		case " ", "\r", "\n":
+			if !active(pos) {
+				break
+			}
+			if pos.R >= len(rows) {
+				if key == " " {
+					break
+				}
+				clear()
+				return GridEvent{Pos: pos, Action: pos.R - len(rows)}, rows, true
+			}
+			switch cl := &rows[pos.R][pos.C]; cl.Kind {
+			case CellCheck:
+				on := !cl.On
+				for i := range rows[pos.R] {
+					if rows[pos.R][i].Kind == CellCheck {
+						rows[pos.R][i].On = false
+					}
+				}
+				cl.On = on
+			case CellButton:
+				clear()
+				return GridEvent{Pos: pos, Action: -1}, rows, true
+			}
+		case "\x1b", "q", "\x03":
+			clear()
+			return GridEvent{Pos: pos, Action: -1}, rows, false
+		}
+		draw(false)
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}

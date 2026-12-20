@@ -1,0 +1,151 @@
+package cli
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/api"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
+)
+
+// both holds the filters on each side: local files and filters on Proton Mail.
+type both struct {
+	local  map[string]string
+	remote map[string]api.Filter
+}
+
+func (b both) names() []string {
+	names := slices.Sorted(maps.Keys(b.remote))
+	for n := range b.local {
+		if _, ok := b.remote[n]; !ok {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func (b both) inLocal(n string) bool  { _, ok := b.local[n]; return ok }
+func (b both) inRemote(n string) bool { _, ok := b.remote[n]; return ok }
+
+func (b both) differs(n string) bool {
+	return b.inLocal(n) && b.inRemote(n) && !same(b.local[n], b.remote[n].Sieve)
+}
+
+// openBoth reads the local files and the filters on Proton Mail.
+func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Client, bool) {
+	local, ok := loadLocal(dir, missingOK)
+	if !ok {
+		return both{}, nil, false
+	}
+	client, ok := buildClient(common)
+	if !ok {
+		return both{}, nil, false
+	}
+	remote, ok := listRemote(client)
+	if !ok {
+		return both{}, nil, false
+	}
+	return both{local, remote}, client, true
+}
+
+// showDiff prints one filter's differences, git style, and waits for Back.
+func showDiff(b both, name string) {
+	for _, l := range unifiedDiff(name, b.local[name], b.remote[name].Sieve) {
+		fmt.Println(l)
+	}
+	fmt.Println()
+	d.showScreen(nil, []ui.Row{{Text: "Back"}})
+}
+
+func runList(args []string) int {
+	fs, common := newFlagSet("list")
+	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the filters-path setting)")
+	showDiffs := fs.Bool("diff", false, "Also print the differences, git style")
+	if exit, ok := common.parse(fs, args); !ok {
+		return exit
+	}
+	dir, ok := resolveDir(*filtersDir, common.account())
+	if !ok {
+		return 1
+	}
+	b, _, ok := openBoth(common, dir, true)
+	if !ok {
+		return 1
+	}
+	names := b.names()
+	if len(names) == 0 {
+		fmt.Println("No filters on Proton Mail or in " + paths.Tilde(dir) + ".")
+		return 0
+	}
+
+	type line struct{ name, status, state, diff string }
+	var lines []line
+	var differs []string
+	for _, n := range names {
+		status := "-"
+		if f, ok := b.remote[n]; ok {
+			status = "enabled"
+			if f.Status != api.StatusEnabled {
+				status = "disabled"
+			}
+		}
+		l := line{name: n, status: status}
+		switch {
+		case !b.inLocal(n):
+			l.state, l.diff = yellow("only on Proton"), countText("", b.remote[n].Sieve)
+		case !b.inRemote(n):
+			l.state, l.diff = yellow("only local"), countText(b.local[n], "")
+		case same(b.local[n], b.remote[n].Sieve):
+			l.state = dim("same")
+		default:
+			l.state, l.diff = red("differs"), countText(b.local[n], b.remote[n].Sieve)
+			differs = append(differs, n)
+		}
+		lines = append(lines, l)
+	}
+
+	if !d.interactive() {
+		var rows [][]string
+		for _, l := range lines {
+			rows = append(rows, []string{l.name, l.status, l.state, l.diff})
+		}
+		fmt.Print(ui.Table([]string{"Name", "Status", "Local", "Diff"}, rows, true))
+		if *showDiffs {
+			for _, n := range differs {
+				fmt.Println()
+				for _, d := range unifiedDiff(n, b.local[n], b.remote[n].Sieve) {
+					fmt.Println(d)
+				}
+			}
+		} else if len(differs) > 0 {
+			fmt.Println(dim("\n+ only local, - only on Proton Mail. --diff shows the lines."))
+		}
+		return 0
+	}
+
+	var rows [][]ui.Cell
+	for _, l := range lines {
+		rows = append(rows, []ui.Cell{
+			{Text: l.name, Kind: ui.CellButton},
+			{Text: l.status, Kind: ui.CellText},
+			{Text: l.state, Kind: ui.CellText},
+			{Text: l.diff, Kind: ui.CellText},
+		})
+	}
+	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail"), ""}
+	at := ui.GridPos{}
+	for {
+		ev, _, ok := d.showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []ui.Row{{Text: "Back"}}, at)
+		at = ev.Pos
+		if !ok || ev.Action == 0 {
+			d.skipPause = true
+			return 0
+		}
+		showDiff(b, lines[ev.Pos.R].name)
+	}
+}

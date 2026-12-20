@@ -1,0 +1,314 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
+)
+
+// The fake API has one filter, "old", with the script "keep;".
+
+// screenAnswers makes showScreen answer for the person. Each step names
+// rows to tick or untick (by the start of their text) and the action to
+// choose; an empty action presses Esc. It records every screen shown.
+type screenStep struct {
+	toggle []string
+	choose string
+}
+
+type shown struct {
+	header []string
+	rows   []ui.Row
+}
+
+func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
+	t.Helper()
+	var seen []shown
+	old := d.showScreen
+	t.Cleanup(func() { d.showScreen = old })
+	d.showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
+		seen = append(seen, shown{header, append([]ui.Row(nil), rows...)})
+		if len(steps) == 0 {
+			t.Errorf("unexpected screen %q", plain(strings.Join(header, " / ")))
+			return -1, rows, false
+		}
+		step := steps[0]
+		steps = steps[1:]
+		rows = append([]ui.Row(nil), rows...)
+		find := func(text string) int {
+			for i, r := range rows {
+				if strings.HasPrefix(plain(r.Text), text) {
+					return i
+				}
+			}
+			t.Fatalf("no row %q in %+v", text, rows)
+			return -1
+		}
+		for _, text := range step.toggle {
+			i := find(text)
+			if !rows[i].Selectable() {
+				t.Errorf("row %q can't be ticked", text)
+				continue
+			}
+			rows[i].On = !rows[i].On
+		}
+		if step.choose == "" {
+			return -1, rows, false
+		}
+		return find(step.choose), rows, true
+	}
+	return &seen
+}
+
+func fixTime(t *testing.T) {
+	old := d.now
+	d.now = func() time.Time { return time.Date(2026, 12, 20, 14, 30, 5, 0, time.UTC) }
+	t.Cleanup(func() { d.now = old })
+}
+
+func TestSyncToProton_Screens(t *testing.T) {
+	dir := writeFilters(t, "new") // "new" is only local; "old" only in the cloud
+	f := syncAtTerminal(t)
+	fixTime(t)
+
+	seen := screenAnswers(t,
+		screenStep{choose: "View details"},
+		screenStep{choose: "Go to confirmation"},
+		screenStep{choose: "Start sync now"},
+	)
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if m := f.mutations(); !slices.Equal(m, []string{"DELETE", "POST"}) {
+		t.Errorf("mutations = %v, want DELETE then POST", m)
+	}
+	if len(*seen) != 3 {
+		t.Fatalf("screens = %d, want 3", len(*seen))
+	}
+	choice := (*seen)[0]
+	if got := plain(choice.header[0]); got != "Sync local → Proton" {
+		t.Errorf("title = %q", got)
+	}
+	var texts []string
+	for _, r := range choice.rows {
+		texts = append(texts, plain(r.Text))
+	}
+	want := []string{"Create 1 rule", "Update 0 rules", "Delete 1 rule that only exist in Proton", "", "Go to confirmation", "Verify with a dry-run", "", "View details", "Cancel"}
+	if !slices.Equal(texts, want) {
+		t.Errorf("rows = %q, want %q", texts, want)
+	}
+	if !choice.rows[0].On || !choice.rows[2].On || choice.rows[1].Selectable() || choice.rows[1].On {
+		t.Errorf("checkboxes = %+v; want create and delete ticked, update disabled", choice.rows[:3])
+	}
+	confirm := plain(strings.Join((*seen)[2].header, "\n"))
+	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "Backup of proton first", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
+		if !strings.Contains(confirm, s) {
+			t.Errorf("%q is missing from the confirmation:\n%s", s, confirm)
+		}
+	}
+	if strings.Contains(confirm, "Update") {
+		t.Errorf("the confirmation lists updates there are none of:\n%s", confirm)
+	}
+
+	// The backup holds the cloud rules from before the sync.
+	app, _ := d.appDir()
+	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
+	if err != nil || string(b) != "keep;" {
+		t.Errorf("backup = %q, %v", b, err)
+	}
+}
+
+func TestSyncToProton_UntickDelete(t *testing.T) {
+	dir := writeFilters(t, "new")
+	f := syncAtTerminal(t)
+	screenAnswers(t,
+		screenStep{toggle: []string{"Delete"}, choose: "Go to confirmation"},
+		screenStep{choose: "Start sync now"},
+	)
+	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir}) })
+	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
+		t.Errorf("mutations = %v, want only the create", m)
+	}
+}
+
+func TestSyncToProton_CancelAndBack(t *testing.T) {
+	dir := writeFilters(t, "new")
+	f := syncAtTerminal(t)
+	screenAnswers(t,
+		screenStep{choose: "Go to confirmation"},
+		screenStep{choose: "Back"},
+		screenStep{choose: "Cancel"},
+	)
+	d.skipPause = false
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if len(f.mutations()) != 0 {
+		t.Errorf("cancel changed %v", f.mutations())
+	}
+	if !d.skipPause {
+		t.Error("cancel would still show 'Press any key'")
+	}
+	app, _ := d.appDir()
+	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
+		t.Error("a backup was made though nothing changed")
+	}
+}
+
+func TestSyncToProton_Flags(t *testing.T) {
+	dir := writeFilters(t, "new")
+
+	f := syncAtTerminal(t)
+	screenAnswers(t) // no screens
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-delete", "--no-confirm"}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
+		t.Errorf("--no-delete --no-confirm: mutations = %v", m)
+	}
+
+	f = syncAtTerminal(t)
+	seen := screenAnswers(t, screenStep{choose: "Cancel"})
+	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-create"}) })
+	if rows := (*seen)[0].rows; rows[0].On || !rows[2].On {
+		t.Errorf("--no-create: create ticked = %v, delete ticked = %v", rows[0].On, rows[2].On)
+	}
+
+	f = syncAtTerminal(t)
+	d.interactive = func() bool { return false }
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("no terminal: exit = %d, want 1", exit)
+		}
+	})
+	if len(f.mutations()) != 0 {
+		t.Errorf("no terminal: changed %v", f.mutations())
+	}
+}
+
+func TestSyncToLocal_Screens(t *testing.T) {
+	signedIn(t)
+	atTerminal(t)
+	fixTime(t)
+	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
+	seen := screenAnswers(t,
+		screenStep{choose: "Go to confirmation"},
+		screenStep{choose: "Start sync now"},
+	)
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if got := plain((*seen)[0].header[0]); got != "Sync Proton → local" {
+		t.Errorf("title = %q", got)
+	}
+	if got := plain((*seen)[0].rows[2].Text); got != "Delete 1 rule that only exist locally" {
+		t.Errorf("delete row = %q", got)
+	}
+	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
+		t.Errorf("files = %q, want only old.sieve from Proton", got)
+	}
+	app, _ := d.appDir()
+	backup := contents(t, filepath.Join(app, "default", "backups", "local", "20261220T143005Z"))
+	if backup["old"] != "stop;" || backup["mine"] != "stop;" {
+		t.Errorf("backup = %q, want both local files as they were", backup)
+	}
+}
+
+func TestSync_DetailsTable(t *testing.T) {
+	d.colour = false
+	p := &syncPlan{toProton: true, Plan: &syncer.Plan{
+		Creates: []item{{Name: "a", Source: "x"}, {Name: "b", Source: "x"}},
+		Updates: []item{{Name: "c", Source: "x\ny", Dest: "x"}},
+	}}
+	got := p.details()
+	for _, s := range []string{"Create", "Update", "Delete", "a", "b", "c  +1 -0", "none"} {
+		if !strings.Contains(got, s) {
+			t.Errorf("%q is missing from\n%s", s, got)
+		}
+	}
+	if lines := strings.Count(got, "\n"); lines != 6 {
+		t.Errorf("table has %d lines, want 6 (one header row, one row of rules):\n%s", lines, got)
+	}
+}
+
+func TestBackups_KeepsTheNewest(t *testing.T) {
+	root := t.TempDir()
+	for i, stamp := range []string{"20261201-000000", "20261202-000000", "20261203-000000"} {
+		dir := filepath.Join(root, "proton", stamp)
+		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, event{Event: "sync"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, "proton"))
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if want := []string{"20261202-000000", "20261203-000000"}; !slices.Equal(got, want) {
+		t.Errorf("backups = %v, want %v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, "proton", "20261203-000000", "event.json")); err != nil {
+		t.Errorf("no event.json in a backup: %v", err)
+	}
+}
+
+func TestSettings(t *testing.T) {
+	setup(t, &fakeAPI{})
+	d.colour = false
+	stdout(t, func() {
+		if exit := runSettings([]string{"backups-kept", "3"}); exit != 0 {
+			t.Errorf("set: exit = %d", exit)
+		}
+		for _, bad := range [][]string{{"backups-kept", "0"}, {"backups-kept", "-1"}, {"backups-kept", "x"}, {"colour", "red"}, {"backup-path", " "}, {"one"}} {
+			if exit := runSettings(bad); exit != 1 {
+				t.Errorf("%v: exit = %d, want 1", bad, exit)
+			}
+		}
+	})
+	s, err := loadSettings("default")
+	if err != nil || s.BackupsKept != 3 || !strings.HasSuffix(s.BackupDir, "backups") {
+		t.Errorf("settings = %+v, %v", s, err)
+	}
+	out := stdout(t, func() { runSettings(nil) })
+	if !strings.Contains(out, "backups-kept   3") {
+		t.Errorf("settings output:\n%s", out)
+	}
+}
+
+func TestScreen_Keys(t *testing.T) {
+	rows := []ui.Row{
+		{Text: "Create", Toggle: true, On: true},
+		{Text: "Update", Toggle: true, Disabled: true},
+		{Text: "Delete", Toggle: true, On: true},
+		{},
+		{Text: "Go"},
+		{Text: "Cancel"},
+	}
+	// Down skips the disabled row and the gap; space unticks; enter on an
+	// action chooses it.
+	k := keys{"\x1b[B", " ", "\x1b[B", "\r"}
+	i, after, ok := ui.Screen(&k, &bytes.Buffer{}, []string{"title"}, rows)
+	if !ok || i != 4 || after[2].On || !after[0].On || after[1].On {
+		t.Errorf("got %d, %v, rows %+v", i, ok, after)
+	}
+	k = keys{"\x1b"}
+	if _, _, ok := ui.Screen(&k, &bytes.Buffer{}, nil, rows); ok {
+		t.Error("esc chose something")
+	}
+}
