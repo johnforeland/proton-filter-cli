@@ -508,3 +508,26 @@ func TestSync_UpdateOnly(t *testing.T) {
 		t.Errorf("empty local, update only: %v", err)
 	}
 }
+
+func TestSync_NoCreateNoUpdate(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{
+		{ID: "1", Name: "both", Sieve: "keep;"},
+		{ID: "2", Name: "remote", Sieve: "keep;"},
+	}}
+	local := map[string]string{"both": "stop;", "local": "stop;"}
+	result, err := Sync(local, mc, Options{NoCreate: true, NoUpdate: true, Delete: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mc.createdNames) != 0 || len(mc.updatedIDs) != 0 || fmt.Sprint(mc.deletedIDs) != "[2]" {
+		t.Errorf("created %v, updated %v, deleted %v; want only filter 2 deleted", mc.createdNames, mc.updatedIDs, mc.deletedIDs)
+	}
+	got := map[string]Action{}
+	for _, c := range result.Changes {
+		got[c.Name] = c.Action
+	}
+	want := map[string]Action{"both": ActionHeld, "local": ActionLocalOnly, "remote": ActionDelete}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("changes = %v, want %v", got, want)
+	}
+}

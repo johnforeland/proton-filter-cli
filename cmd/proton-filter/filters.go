@@ -184,45 +184,26 @@ func fileName(name string) (string, error) {
 	return name + ".sieve", nil
 }
 
-// choice is what the person chose when asked to confirm.
-type choice int
-
-const (
-	stopped     choice = iota // stop, changing nothing
-	goAhead                   // make every change
-	keepDeleted               // make every change except deletions
-)
-
-// confirm asks whether to go on, unless noConfirm is set. With
-// offerNoDelete, "Start without deletion" is offered too. "View details"
-// calls details and asks again. When it returns stopped, the command ends
+// confirm asks whether to go on, unless noConfirm is set. "View details"
+// calls details and asks again. When it returns false, the command ends
 // with exit: 0 if the person stopped it, 1 if there was no terminal to ask in.
-func confirm(question, action string, offerNoDelete, noConfirm bool, details func()) (a choice, exit int) {
+func confirm(question, action string, noConfirm bool, details func()) (ok bool, exit int) {
 	if noConfirm {
-		return goAhead, 0
+		return true, 0
 	}
 	if !interactive() {
 		fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
-		return stopped, 1
+		return false, 1
 	}
-	options := []string{action}
-	if offerNoDelete {
-		options = append(options, "Start without deletion")
-	}
-	options = append(options, "View details", "Stop")
 	for {
-		i, ok := choose(question, options)
-		if !ok {
-			i = len(options) - 1
-		}
-		switch options[i] {
-		case "Stop":
+		i, ok := choose(question, []string{action, "View details", "Stop"})
+		switch {
+		case !ok || i == 2:
 			fmt.Fprintln(os.Stderr, "Stopped. Nothing was changed.")
-			return stopped, 0
-		case action:
-			return goAhead, 0
-		case "Start without deletion":
-			return keepDeleted, 0
+			skipPause = true
+			return false, 0
+		case i == 0:
+			return true, 0
 		}
 		details()
 		fmt.Println()
@@ -263,8 +244,7 @@ func runList(args []string) int {
 	}
 	slices.Sort(names)
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSTATUS\tLOCAL\tDIFF")
+	var rows [][]string
 	var differs []string
 	for _, n := range names {
 		f, onProton := remote[n]
@@ -288,9 +268,9 @@ func runList(args []string) int {
 			state, diff = red("differs"), countText(script, f.Sieve)
 			differs = append(differs, n)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", n, status, state, diff)
+		rows = append(rows, []string{n, status, state, diff})
 	}
-	_ = w.Flush()
+	fmt.Print(renderTable([]string{"Name", "Status", "Local", "Diff"}, rows, true))
 
 	if *showDiff {
 		for _, n := range differs {
@@ -301,151 +281,6 @@ func runList(args []string) int {
 		fmt.Println(dim("\n+ only in the local file, - only on Proton Mail. --diff shows the lines."))
 	}
 	return 0
-}
-
-// ---- Proton Mail ← local: sync and update ----
-
-func runSync(args []string) int   { return pushFilters("sync cloud", args) }
-func runUpdate(args []string) int { return pushFilters("update cloud", args) }
-
-// pushFilters changes Proton Mail to match the local files: everything for
-// sync cloud, only filters on both sides for update cloud.
-func pushFilters(name string, args []string) int {
-	isSync := name == "sync cloud"
-	fs, common := newFlagSet(name)
-	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
-	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
-	skipCheck := fs.Bool("skip-lint", false, "Skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
-	noConfirm := fs.Bool("no-confirm", false, "Don't ask before making the changes")
-	noDelete := false
-	if isSync {
-		fs.BoolVar(&noDelete, "no-delete", false, "Keep filters on Proton Mail that have no local file")
-	}
-	if exit, ok := common.parse(fs, args); !ok {
-		return exit
-	}
-	opts := syncer.Options{Delete: isSync && !noDelete, UpdateOnly: !isSync}
-
-	// Everything local is checked before the session token is spent.
-	local, ok := loadLocal(*filtersDir, false)
-	if !ok {
-		return 1
-	}
-	if opts.Delete && len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: %v in %q\n", syncer.ErrNothingToKeep, *filtersDir)
-		return 1
-	}
-	if !*skipCheck && !checkScripts(*filtersDir, local) {
-		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
-		return 1
-	}
-	client, ok := buildClient(common)
-	if !ok {
-		return 1
-	}
-
-	spin("Comparing with Proton Mail…")
-	opts.DryRun = true
-	plan, err := syncer.Sync(local, client, opts)
-	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %s failed: %v\n", name, err)
-		return 1
-	}
-	counts := map[syncer.Action]int{}
-	for _, c := range plan.Changes {
-		counts[c.Action]++
-	}
-	todo := counts[syncer.ActionCreate] + counts[syncer.ActionUpdate] + counts[syncer.ActionDelete]
-	if *dryRun || todo == 0 {
-		printPlan(plan, *dryRun)
-		return 0
-	}
-
-	question := fmt.Sprintf("Update cloud: %d changed. Go ahead?", counts[syncer.ActionUpdate])
-	action := "Start update"
-	if isSync {
-		question = fmt.Sprintf("Sync to cloud: %d new, %d changed, %d deleted. Go ahead?", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete])
-		action = "Start sync"
-	}
-	a, exit := confirm(question, action, counts[syncer.ActionDelete] > 0, *noConfirm, func() { printPlan(plan, true) })
-	switch a {
-	case stopped:
-		return exit
-	case keepDeleted:
-		opts.Delete = false
-	}
-
-	spin("Changing filters on Proton Mail…")
-	opts.DryRun = false
-	result, err := syncer.Sync(local, client, opts)
-	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %s failed: %v\n", name, err)
-		return 1
-	}
-	printPlan(result, false)
-	return reportErrors(result)
-}
-
-// printPlan lists the changes, with their line counts, and the totals.
-// planned shows the diff of each update too.
-func printPlan(r *syncer.Result, planned bool) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	counts := map[syncer.Action]int{}
-	failed := 0
-	for _, c := range r.Changes {
-		counts[c.Action]++
-		label := ""
-		switch c.Action {
-		case syncer.ActionCreate:
-			label = green("new")
-		case syncer.ActionUpdate:
-			label = yellow("change")
-		case syncer.ActionDelete:
-			label = red("delete")
-		default:
-			continue
-		}
-		if c.Err != nil {
-			failed++
-			label = red("FAILED") + " " + label
-		}
-		fmt.Fprintf(w, "  %s\t%s\t%s\n", label, c.Name, countText(c.Local, c.Remote))
-	}
-	_ = w.Flush()
-	if planned {
-		for _, c := range r.Changes {
-			if c.Action == syncer.ActionUpdate {
-				fmt.Printf("\n%s\n", c.Name)
-				printDiff(c.Local, c.Remote)
-			}
-		}
-	}
-	verb := ""
-	if planned {
-		verb = "would be "
-	}
-	total := fmt.Sprintf("%d new, %d changed, %d deleted, %d unchanged", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete], counts[syncer.ActionSkip])
-	var left []string
-	if n := counts[syncer.ActionLocalOnly]; n > 0 {
-		left = append(left, fmt.Sprintf("%d only local", n))
-	}
-	if n := counts[syncer.ActionUnmanaged]; n > 0 {
-		left = append(left, fmt.Sprintf("%d only on Proton Mail", n))
-	}
-	if len(left) > 0 {
-		fmt.Println(dim("Left alone: " + strings.Join(left, ", ") + "."))
-	}
-	if counts[syncer.ActionCreate]+counts[syncer.ActionUpdate]+counts[syncer.ActionDelete] == 0 {
-		fmt.Println("Proton Mail is up to date.")
-		return
-	}
-	fmt.Printf("\n%s%s", verb, total)
-	if failed > 0 {
-		fmt.Printf(", %s", red(fmt.Sprintf("%d failed", failed)))
-	}
-	fmt.Println()
 }
 
 func reportErrors(result *syncer.Result) int {
@@ -459,14 +294,13 @@ func reportErrors(result *syncer.Result) int {
 	return 0
 }
 
-// ---- local ← Proton Mail: fetch, update local and sync local ----
+// ---- fetch ----
 
 type localAction string
 
 const (
 	writeNew  localAction = "new"
 	overwrite localAction = "change"
-	remove    localAction = "delete"
 )
 
 type localChange struct {
@@ -475,36 +309,24 @@ type localChange struct {
 	local, remote string
 }
 
-func runFetch(args []string) int       { return pullFilters("fetch", args) }
-func runUpdateLocal(args []string) int { return pullFilters("update local", args) }
-func runSyncLocal(args []string) int   { return pullFilters("sync local", args) }
-
-// pullFilters changes the local files to match Proton Mail: the chosen
-// filters for fetch, files on both sides for update local, and everything
-// for sync local.
-func pullFilters(name string, args []string) int {
-	fs, common := newFlagSet(name)
-	common.allowArgs = name == "fetch"
+// runFetch copies chosen filters from Proton Mail into local files.
+func runFetch(args []string) int {
+	fs, common := newFlagSet("fetch")
+	common.allowArgs = true
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
 	filtersDir := fs.String("filters-dir", "./filters", "Write .sieve files to `dir`")
-	noConfirm := fs.Bool("no-confirm", false, "Don't ask before changing local files")
-	all, noDelete := false, false
-	switch name {
-	case "fetch":
-		fs.BoolVar(&all, "all", false, "Fetch every filter")
-	case "sync local":
-		fs.BoolVar(&noDelete, "no-delete", false, "Keep local files that have no filter on Proton Mail")
-	}
+	noConfirm := fs.Bool("no-confirm", false, "Don't ask before overwriting local files")
+	all := fs.Bool("all", false, "Fetch every filter")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
 	wanted := fs.Args()
-	if name == "fetch" && len(wanted) == 0 && !all && !interactive() {
+	if len(wanted) == 0 && !*all && !interactive() {
 		fmt.Fprintln(os.Stderr, "error: name the filters to fetch, or pass --all")
 		return 1
 	}
 
-	local, ok := loadLocal(*filtersDir, name == "fetch")
+	local, ok := loadLocal(*filtersDir, true)
 	if !ok {
 		return 1
 	}
@@ -519,7 +341,7 @@ func pullFilters(name string, args []string) int {
 
 	var names []string
 	switch {
-	case name == "fetch" && len(wanted) > 0:
+	case len(wanted) > 0:
 		for _, n := range wanted {
 			if _, ok := remote[n]; !ok {
 				fmt.Fprintf(os.Stderr, "error: no filter named %q on Proton Mail\n", n)
@@ -527,7 +349,7 @@ func pullFilters(name string, args []string) int {
 			}
 		}
 		names = wanted
-	case name == "fetch" && !all:
+	case !*all:
 		if len(remote) == 0 {
 			fmt.Println("No filters on Proton Mail.")
 			return 0
@@ -535,24 +357,17 @@ func pullFilters(name string, args []string) int {
 		names = pickFilters(remote, local)
 		if names == nil {
 			fmt.Fprintln(os.Stderr, "Stopped. Nothing was changed.")
+			skipPause = true
 			return 0
 		}
 	default:
 		names = slices.Sorted(maps.Keys(remote))
 	}
-	if name == "sync local" && len(remote) == 0 {
-		fmt.Fprintf(os.Stderr, "error: there are no filters on Proton Mail, so sync local would delete every file in %q\n", *filtersDir)
-		return 1
-	}
-
 	var changes []localChange
 	for _, n := range names {
 		f := remote[n]
 		script, exists := local[n]
-		switch {
-		case exists && same(script, f.Sieve):
-			continue
-		case !exists && name == "update local":
+		if exists && same(script, f.Sieve) {
 			continue
 		}
 		file, err := fileName(n)
@@ -566,14 +381,6 @@ func pullFilters(name string, args []string) int {
 		}
 		changes = append(changes, localChange{action, n, filepath.Join(*filtersDir, file), script, f.Sieve})
 	}
-	if name == "sync local" && !noDelete {
-		for _, n := range slices.Sorted(maps.Keys(local)) {
-			if _, ok := remote[n]; !ok {
-				changes = append(changes, localChange{remove, n, filepath.Join(*filtersDir, n+".sieve"), local[n], ""})
-			}
-		}
-	}
-
 	if len(changes) == 0 {
 		fmt.Println("The local files are up to date.")
 		return 0
@@ -586,15 +393,11 @@ func pullFilters(name string, args []string) int {
 	for _, c := range changes {
 		counts[c.action]++
 	}
-	// Writing new files loses nothing, so only overwrites and deletes ask.
-	if counts[overwrite]+counts[remove] > 0 {
-		question := fmt.Sprintf("Local files: %d new, %d overwritten, %d deleted. Go ahead?", counts[writeNew], counts[overwrite], counts[remove])
-		a, exit := confirm(question, "Write files", counts[remove] > 0, *noConfirm, func() { printLocalPlan(changes, true) })
-		switch a {
-		case stopped:
+	// Writing new files loses nothing, so only overwrites ask.
+	if counts[overwrite] > 0 {
+		question := fmt.Sprintf("Local files: %d new, %d overwritten. Go ahead?", counts[writeNew], counts[overwrite])
+		if ok, exit := confirm(question, "Write files", *noConfirm, func() { printLocalPlan(changes, true) }); !ok {
 			return exit
-		case keepDeleted:
-			changes = slices.DeleteFunc(changes, func(c localChange) bool { return c.action == remove })
 		}
 	}
 
@@ -604,13 +407,7 @@ func pullFilters(name string, args []string) int {
 	}
 	exit := 0
 	for _, c := range changes {
-		var err error
-		if c.action == remove {
-			err = os.Remove(c.file)
-		} else {
-			err = os.WriteFile(c.file, []byte(strings.TrimRight(c.remote, "\n")+"\n"), 0o644)
-		}
-		if err != nil {
+		if err := os.WriteFile(c.file, []byte(strings.TrimRight(c.remote, "\n")+"\n"), 0o644); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			exit = 1
 		}
@@ -657,11 +454,8 @@ func printLocalPlan(changes []localChange, planned bool) {
 	for _, c := range changes {
 		counts[c.action]++
 		label := green("new")
-		switch c.action {
-		case overwrite:
+		if c.action == overwrite {
 			label = yellow("change")
-		case remove:
-			label = red("delete")
 		}
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", label, c.file, countText(c.local, c.remote))
 	}
@@ -678,5 +472,5 @@ func printLocalPlan(changes []localChange, planned bool) {
 	if planned {
 		verb = "would be "
 	}
-	fmt.Printf("\nlocal files %s%d new, %d changed, %d deleted\n", verb, counts[writeNew], counts[overwrite], counts[remove])
+	fmt.Printf("\nlocal files %s%d new, %d changed\n", verb, counts[writeNew], counts[overwrite])
 }

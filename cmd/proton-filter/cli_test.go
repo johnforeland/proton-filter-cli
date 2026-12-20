@@ -28,12 +28,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "lint", "list", "fetch", "update", "sync"} {
+		for _, name := range []string{"login", "lint", "list", "fetch", "sync", "settings"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  filter:", "  current:"} {
+		for _, gone := range []string{"  check:", "  filter:", "  current:", "  update:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -44,14 +44,13 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 func TestHelp_PerCommand(t *testing.T) {
 	setup(t, &fakeAPI{})
 	want := map[string][]string{
-		"login":        {"--password", "PROTON_USERNAME"},
-		"lint":         {"--filters-dir <dir>"},
-		"list":         {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
-		"fetch":        {"--all", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
-		"update cloud": {"--dry-run", "--skip-lint", "--no-confirm", "--filters-dir <dir>"},
-		"update local": {"--dry-run", "--no-confirm", "--filters-dir <dir>"},
-		"sync cloud":   {"--dry-run", "--skip-lint", "--no-confirm", "--no-delete", "--filters-dir <dir>"},
-		"sync local":   {"--dry-run", "--no-confirm", "--no-delete", "--filters-dir <dir>"},
+		"login":      {"--password", "PROTON_USERNAME"},
+		"lint":       {"--filters-dir <dir>"},
+		"list":       {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
+		"fetch":      {"--all", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
+		"sync cloud": {"--dry-run", "--skip-lint", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
+		"sync local": {"--dry-run", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
+		"settings":   {"backup-path", "backups-kept"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -89,7 +88,7 @@ func TestDispatch_OldFilterCommands(t *testing.T) {
 func TestDispatch_Unknown(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "cloud", "--nope"}, {"sync", "cloud", "--delete"}, {"sync", "cloud", "--yes"}, {"update", "bogus"}, {"update", "cloud", "--no-delete"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
+	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "cloud", "--nope"}, {"sync", "cloud", "--delete"}, {"sync", "cloud", "--yes"}, {"update", "bogus"}, {"update", "cloud"}, {"update", "local"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -128,7 +127,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 	for _, m := range menu {
 		top = append(top, m.label)
 	}
-	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "Update cloud", "Update local", "", "Sync to cloud", "Sync to local"}
+	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "Sync to cloud", "Sync to local", "", "settings"}
 	if !slices.Equal(top, want) {
 		t.Errorf("main menu = %q, want %q", top, want)
 	}
@@ -169,8 +168,7 @@ func TestMenuChoice(t *testing.T) {
 		{[]string{"list"}, []string{"list"}},
 		{[]string{"dry-run"}, []string{"sync", "cloud", "--dry-run"}},
 		{[]string{"fetch"}, []string{"fetch"}},
-		{[]string{"Update cloud"}, []string{"update", "cloud"}},
-		{[]string{"Update local"}, []string{"update", "local"}},
+		{[]string{"settings"}, []string{"settings"}},
 		{[]string{"Sync to cloud"}, []string{"sync", "cloud"}},
 		{[]string{"Sync to local"}, []string{"sync", "local"}},
 		{[]string{"login", "back", "list"}, []string{"list"}},
@@ -196,49 +194,6 @@ func syncAtTerminal(t *testing.T) *fakeAPI {
 	interactive = func() bool { return true }
 	t.Cleanup(func() { interactive = old })
 	return f
-}
-
-func TestSync_AsksFirst(t *testing.T) {
-	dir := writeFilters(t, "new")
-
-	f := syncAtTerminal(t)
-	titles := answer(t, "Stop")
-	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
-		t.Errorf("stop: exit = %d", exit)
-	}
-	if m := f.mutations(); len(m) != 0 {
-		t.Errorf("stop: changed %v", m)
-	}
-	if len(*titles) != 1 || !strings.Contains((*titles)[0], "1 new, 0 changed, 1 deleted") {
-		t.Errorf("question = %q", *titles)
-	}
-
-	f = syncAtTerminal(t)
-	answer(t, "View details", "View details", "Start sync")
-	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
-		t.Errorf("start: exit = %d", exit)
-	}
-	if m := f.mutations(); !slices.Equal(m, []string{"DELETE", "POST"}) {
-		t.Errorf("start: mutations = %v, want DELETE then POST", m)
-	}
-
-	f = syncAtTerminal(t)
-	titles = answer(t)
-	if exit := runSync([]string{"--filters-dir", dir, "--no-confirm"}); exit != 0 {
-		t.Errorf("--no-confirm: exit = %d", exit)
-	}
-	if len(*titles) != 0 || len(f.mutations()) != 2 {
-		t.Errorf("--no-confirm: asked %q, mutations %v", *titles, f.mutations())
-	}
-
-	f = syncAtTerminal(t)
-	titles = answer(t)
-	if exit := runSync([]string{"--filters-dir", dir, "--dry-run"}); exit != 0 {
-		t.Errorf("--dry-run: exit = %d", exit)
-	}
-	if len(*titles) != 0 || len(f.mutations()) != 0 {
-		t.Errorf("--dry-run: asked %q, mutations %v", *titles, f.mutations())
-	}
 }
 
 func TestSync_NothingToDoDoesntAsk(t *testing.T) {

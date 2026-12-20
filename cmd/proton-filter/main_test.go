@@ -102,6 +102,12 @@ func setup(t *testing.T, f *fakeAPI) {
 	apiBase = srv.URL
 	t.Cleanup(func() { apiBase = previous })
 
+	// Settings and backups go to a temporary folder, never the real one.
+	app := t.TempDir()
+	previousApp := appDir
+	appDir = func() (string, error) { return app, nil }
+	t.Cleanup(func() { appDir = previousApp })
+
 	keyring.MockInit()
 	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD", "PROTON_CREDENTIALS_FILE"} {
 		t.Setenv(name, "")
