@@ -399,7 +399,8 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		if w := p.filtered(want).warning(); w != "" {
 			header = append(header, w, "")
 		}
-		header = append(header, dim("A backup of the "+p.dest()+" rules is made first, so any change is easy to revert."), "")
+		header = append(header, backupNote(p.dest(), backup)...)
+		header = append(header, "")
 		i, after, ok := showScreen(header, rows)
 		for j, k := range kinds {
 			*k.on = after[j].on

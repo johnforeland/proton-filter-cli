@@ -120,7 +120,7 @@ func TestCopy_Grid(t *testing.T) {
 		t.Error("the tick on old's Proton box was forgotten after viewing the diff")
 	}
 	confirm := plain(strings.Join((*screens)[1].header, "\n"))
-	for _, want := range []string{"Confirm copy", "Local → Proton: 1 rule (new)", "Proton → local: 1 rule (old)", "local rules", "proton rules"} {
+	for _, want := range []string{"Confirm copy", "Local → Proton: 1 rule (new)", "Proton → local: 1 rule (old)", "Backup of local first", "Backup of proton first"} {
 		if !strings.Contains(confirm, want) {
 			t.Errorf("%q is missing from the confirmation:\n%s", want, confirm)
 		}
@@ -420,7 +420,7 @@ func TestCopy_BacksUpTheChangedSide(t *testing.T) {
 	if ev.Event != "copy" || ev.Side != "local" || ev.From != "proton" || len(ev.Changes) != 1 || ev.Changes[0].Action != "create" {
 		t.Errorf("event = %+v", ev)
 	}
-	if !strings.Contains(out, "Backed up the previous local rules to "+backup) {
+	if !strings.Contains(out, "Backed up local: "+tilde(backup)) {
 		t.Errorf("no backup notice in:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(app, "default", "backups", "proton")); err == nil {
@@ -435,7 +435,7 @@ func TestDelete_EventAndNotice(t *testing.T) {
 	out := stdout(t, func() {
 		runDelete([]string{"--from", "both", "old", "--dry-run", "--filters-dir", dir})
 	})
-	if strings.Count(out, "is made first, so this is easy to revert") != 2 {
+	if strings.Count(out, "Backup of ") != 2 {
 		t.Errorf("a dry run should say a backup is made, for both sides:\n%s", out)
 	}
 	stdout(t, func() {

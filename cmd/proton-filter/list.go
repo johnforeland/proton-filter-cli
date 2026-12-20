@@ -119,7 +119,7 @@ func runList(args []string) int {
 				}
 			}
 		} else if len(differs) > 0 {
-			fmt.Println(dim("\n+ only in the local file, - only on Proton Mail. --diff shows the lines."))
+			fmt.Println(dim("\n+ only local, - only on Proton Mail. --diff shows the lines."))
 		}
 		return 0
 	}
@@ -133,7 +133,7 @@ func runList(args []string) int {
 			{text: l.diff, kind: cellText},
 		})
 	}
-	header := []string{heading("Filters"), dim("Choose a filter to see how its two versions differ. + only local, - only on Proton Mail."), ""}
+	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail"), ""}
 	at := gridPos{}
 	for {
 		ev, _, ok := showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []row{{text: "Back"}}, at)

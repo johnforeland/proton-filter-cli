@@ -222,8 +222,7 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 		rows = append(rows, []cell{{text: n}, local, proton, diff})
 	}
 	header := []string{heading("Copy rules"),
-		dim("Tick Local to copy a rule to Proton, or Proton to copy it to local. A rule that exists on both sides is replaced."),
-		dim("A backup of each side that changes is made first, so any change is easy to revert."), ""}
+		dim("Tick Local to copy to Proton, Proton to copy to local."), ""}
 	actions := []row{{text: "Go to confirmation"}, {text: "Cancel"}}
 	at := gridPos{}
 	for {
@@ -449,8 +448,7 @@ func pickDelete(b both, only string) (deletePlan, bool) {
 		rows = append(rows, []cell{{text: n}, local, proton, bothCell})
 	}
 	header := []string{heading("Delete rules"),
-		dim("Tick where to delete each rule: only locally, only from Proton, or both."),
-		dim("A backup of each side that changes is made first, so any change is easy to revert."), ""}
+		dim("Tick where to delete each rule."), ""}
 	actions := []row{{text: "Go to confirmation"}, {text: "Cancel"}}
 	at := gridPos{}
 	for {
