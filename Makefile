@@ -51,10 +51,10 @@ sync-dry-run: build
 list: build
 	./$(BINARY) list --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
 
-## Re-render docs/demo-sync.gif and docs/demo-login.gif. Needs vhs and
+## Re-render docs/demo-sync.gif, docs/demo-run.gif and docs/demo-login.gif. Needs vhs and
 ## gifsicle. Runs a demo build (tag 'demo') against a mock Proton on
 ## 127.0.0.1: no real profile, keyring or network. Run it whenever a command,
 ## flag, prompt or menu entry changes.
-DEMOS := sync login
+DEMOS := sync run login
 demo:
 	for d in $(DEMOS); do vhs demo/$$d.tape && gifsicle -O3 --lossy=30 --colors 128 docs/demo-$$d.gif -o docs/demo-$$d.gif || exit 1; done

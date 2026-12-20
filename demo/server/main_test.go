@@ -30,6 +30,12 @@ func TestMockServesTheAPIClient(t *testing.T) {
 	if err != nil || len(list) != 2 || list[1].Sieve != "y" {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
+	if err := c.ApplyFilters([]string{made.ID}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ApplyFilters([]string{"nope"}, false); err == nil {
+		t.Fatal("an unknown filter was applied")
+	}
 	if err := c.DeleteFilter(made.ID); err != nil {
 		t.Fatal(err)
 	}

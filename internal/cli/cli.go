@@ -43,6 +43,7 @@ var menu = []menuItem{
 	{group: "manage"},
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
 	{label: "delete", args: []string{"delete"}, short: "Delete filters"},
+	{label: "run", args: []string{"run"}, short: "Run filters on existing mail"},
 	{label: "restore", args: []string{"restore"}, short: "Restore filters from a backup"},
 	{},
 	{group: "verify"},
@@ -167,6 +168,18 @@ func init() {
 			env:      accessTokenEnv,
 			examples: []string{"delete", "delete --from proton Old", "delete --from both Old Older --no-confirm"},
 			run:      runDelete,
+		},
+		{
+			name:  "run",
+			short: "Run Proton filters on existing mail",
+			long: "Runs filters on every email in every existing folder, not only new mail.\n" +
+				"In a terminal with no names, shows the filters on Proton to tick. With\n" +
+				"names, runs those; --all runs every enabled filter. Proton's version of a\n" +
+				"filter runs, even if the local file differs. Nothing is changed in the\n" +
+				"filters themselves, so no backup is made.",
+			env:      accessTokenEnv,
+			examples: []string{"run", "run --all --no-confirm", "run Spam Travel --dry-run"},
+			run:      runCmd,
 		},
 		{
 			name:  "restore",

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -404,5 +405,61 @@ func TestListFilters_StripsControlCharacters(t *testing.T) {
 	}
 	if got[0].Sieve != "keep;\r\n\t]0;xstop;" {
 		t.Errorf("Sieve = %q", got[0].Sieve)
+	}
+}
+
+// ---- ApplyFilters ----
+
+func TestApplyFilters(t *testing.T) {
+	var got struct {
+		FilterIDs  []string
+		AllFilters int
+		Sieve      *string
+	}
+	var raw map[string]any
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/mail/v4/messages/apply-filters" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		assertAuthHeaders(t, r)
+		data, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(data, &got)
+		_ = json.Unmarshal(data, &raw)
+		_, _ = w.Write([]byte(`{"Code":1000}`))
+	})
+	client, _ := testServer(t, handler)
+	if err := client.ApplyFilters([]string{"a", "b"}, false); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, k := range []string{"SearchContext", "Version", "Sieve", "AllFilters", "FilterIDs", "AllowList", "BlockList", "SpamList"} {
+		if _, ok := raw[k]; !ok {
+			t.Errorf("body lacks %s: %v", k, raw)
+		}
+	}
+	if got.AllFilters != 0 || got.Sieve != nil {
+		t.Errorf("AllFilters = %d, Sieve = %v", got.AllFilters, got.Sieve)
+	}
+	if len(got.FilterIDs) != 2 || got.FilterIDs[0] != "a" || got.FilterIDs[1] != "b" {
+		t.Errorf("FilterIDs = %v", got.FilterIDs)
+	}
+}
+
+func TestApplyFilters_APIError(t *testing.T) {
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"Code":2011,"Error":"Nope"}`))
+	}))
+	if err := client.ApplyFilters([]string{"a"}, false); err == nil || !strings.Contains(err.Error(), "Nope") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestApplyFilters_All(t *testing.T) {
+	var got struct{ AllFilters int }
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"Code":1000}`))
+	}))
+	if err := client.ApplyFilters([]string{"a"}, true); err != nil || got.AllFilters != 1 {
+		t.Errorf("err = %v, AllFilters = %d, want 1", err, got.AllFilters)
 	}
 }

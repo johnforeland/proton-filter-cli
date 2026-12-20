@@ -36,6 +36,6 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 - Lint every script offline before logging in, and with Proton before changing anything. Keep `ProtonExtensions` matching Proton exactly.
 - Refresh tokens are single-use: save the rotated token before any other request, and stop if saving fails.
 - A profile is chosen only by `--profile` (default `default`), never by an environment variable. Never fall back from one profile, file or token to another.
-- Never print passwords or tokens. Keep `pkg/api` limited to `/mail/v4/filters`.
+- Never print passwords or tokens. Keep `pkg/api` limited to `/mail/v4/filters` and `/mail/v4/messages/apply-filters` (the `run` command).
 - Branches: `feature/*`, `bug/*` or `breaking/*`. Every merge to `main` that passes CI publishes a release.
 - PR descriptions are short: a few bullets grouped under **Features**, **Bugs**, **Breaking**, **Refactor** and **Docs** (only the groups that apply), each saying what changed for the user, in a few words. No implementation details, test lists, internal reasoning, or references to private discussion or other tools.
