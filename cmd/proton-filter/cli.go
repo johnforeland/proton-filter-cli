@@ -25,8 +25,8 @@ type command struct {
 	env      []envVar // environment variables it reads
 	examples []string // arguments after the program name
 	run      func(args []string) int
-	sub      []command // subcommands, such as "local" under "sync"
-	path     string    // the full name, such as "sync local"; set by init
+	sub      []command // subcommands, such as "cloud" and "local" under "sync"
+	path     string    // the full name, such as "sync cloud"; set by init
 }
 
 type envVar struct{ name, usage string }
@@ -45,15 +45,15 @@ var menu = []menuItem{
 	{},
 	{label: "lint", args: []string{"lint"}},
 	{label: "list", args: []string{"list"}},
-	{label: "dry-run", args: []string{"sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
+	{label: "dry-run", args: []string{"sync", "cloud", "--dry-run"}, short: "Show what Sync to cloud would change, without changing anything"},
 	{},
 	{label: "fetch", args: []string{"fetch"}},
 	{},
-	{label: "update", args: []string{"update"}},
-	{label: "update local", args: []string{"update", "local"}},
+	{label: "Update cloud", args: []string{"update", "cloud"}},
+	{label: "Update local", args: []string{"update", "local"}},
 	{},
-	{label: "sync", args: []string{"sync"}},
-	{label: "sync local", args: []string{"sync", "local"}},
+	{label: "Sync to cloud", args: []string{"sync", "cloud"}},
+	{label: "Sync to local", args: []string{"sync", "local"}},
 }
 
 type menuItem struct {
@@ -119,55 +119,71 @@ func init() {
 			short: "Copy chosen filters from Proton Mail to local files",
 			long: "Writes the chosen filters to --filters-dir. In a terminal with no names,\n" +
 				"pick them from a list; filters whose local file differs are shown in red.\n" +
-				"Asks before overwriting a local file that differs; --yes doesn't ask.",
+				"Asks before overwriting a local file that differs; --no-confirm doesn't ask.",
 			env:      accessTokenEnv,
-			examples: []string{"fetch", "fetch Spam Newsletters", "fetch --all --yes"},
+			examples: []string{"fetch", "fetch Spam Newsletters", "fetch --all --no-confirm"},
 			run:      runFetch,
 		},
 		{
-			name:  "update",
-			short: "Update filters on Proton Mail that also exist locally",
-			long: "Updates each filter that exists both on Proton Mail and in --filters-dir to\n" +
-				"match the local file. Nothing is created or deleted. Every script is\n" +
-				"linted offline, then checked by Proton, before anything changes.\n\n" +
-				"Shows the changes and asks first; outside a terminal, pass --yes.",
-			env:      accessTokenEnv,
-			examples: []string{"update", "update --dry-run", "update local"},
-			run:      runUpdate,
-			sub: []command{{
-				name:  "local",
-				short: "Update local files from Proton Mail",
-				long: "Overwrites each local file that differs from its filter on Proton Mail.\n" +
-					"Nothing is created or deleted. Shows the files and asks first; outside a\n" +
-					"terminal, pass --yes.",
-				env:      accessTokenEnv,
-				examples: []string{"update local", "update local --dry-run"},
-				run:      runUpdateLocal,
-			}},
+			name:     "update",
+			short:    "Update filters that exist both locally and on Proton Mail",
+			long:     "Copies changes one way for filters that exist in both places. Nothing is\ncreated or deleted.",
+			examples: []string{"update cloud", "update cloud --dry-run", "update local"},
+			sub: []command{
+				{
+					name:  "cloud",
+					short: "Update filters on Proton Mail from local files",
+					long: "Updates each filter that exists both on Proton Mail and in --filters-dir to\n" +
+						"match the local file. Every script is linted offline, then checked by\n" +
+						"Proton, before anything changes.\n\n" +
+						"Shows the changes and asks first; --no-confirm doesn't ask.",
+					env:      accessTokenEnv,
+					examples: []string{"update cloud", "update cloud --dry-run"},
+					run:      runUpdate,
+				},
+				{
+					name:  "local",
+					short: "Update local files from Proton Mail",
+					long: "Overwrites each local file that differs from its filter on Proton Mail.\n" +
+						"Shows the files and asks first; --no-confirm doesn't ask.",
+					env:      accessTokenEnv,
+					examples: []string{"update local", "update local --dry-run"},
+					run:      runUpdateLocal,
+				},
+			},
 		},
 		{
-			name:  "sync",
-			short: "Make Proton Mail match the local files",
-			long: "Creates, updates and deletes filters on Proton Mail until they match the\n" +
-				".sieve files in --filters-dir exactly. Filters made in Proton Mail itself\n" +
-				"are deleted too. Every script is linted offline, then checked by Proton,\n" +
-				"before anything changes. Refuses to run on a folder with no .sieve files.\n\n" +
-				"Shows how many filters it would create, change and delete, and asks\n" +
-				"first; outside a terminal, pass --yes. Each rotated session token is saved\n" +
-				"before anything else happens.",
-			env:      accessTokenEnv,
-			examples: []string{"sync --dry-run", "sync", "sync --yes", "sync local"},
-			run:      runSync,
-			sub: []command{{
-				name:  "local",
-				short: "Make the local files match Proton Mail",
-				long: "Writes every filter on Proton Mail to --filters-dir and deletes .sieve\n" +
-					"files that have no filter there. Refuses to run when Proton Mail has no\n" +
-					"filters. Shows the changes and asks first; outside a terminal, pass --yes.",
-				env:      accessTokenEnv,
-				examples: []string{"sync local --dry-run", "sync local"},
-				run:      runSyncLocal,
-			}},
+			name:     "sync",
+			short:    "Make one side match the other exactly",
+			long:     "Creates, updates and deletes until one side matches the other.",
+			examples: []string{"sync cloud --dry-run", "sync cloud", "sync cloud --no-delete --no-confirm", "sync local"},
+			sub: []command{
+				{
+					name:  "cloud",
+					short: "Make Proton Mail match the local files",
+					long: "Creates, updates and deletes filters on Proton Mail until they match the\n" +
+						".sieve files in --filters-dir exactly. Filters made in Proton Mail itself\n" +
+						"are deleted too, unless --no-delete is given. Every script is linted\n" +
+						"offline, then checked by Proton, before anything changes. Refuses to run\n" +
+						"on a folder with no .sieve files.\n\n" +
+						"Shows what it would create, change and delete, and asks first; you can\n" +
+						"also go ahead without the deletions. --no-confirm doesn't ask.",
+					env:      accessTokenEnv,
+					examples: []string{"sync cloud --dry-run", "sync cloud", "sync cloud --no-delete", "sync cloud --no-delete --no-confirm"},
+					run:      runSync,
+				},
+				{
+					name:  "local",
+					short: "Make the local files match Proton Mail",
+					long: "Writes every filter on Proton Mail to --filters-dir and deletes .sieve\n" +
+						"files that have no filter there, unless --no-delete is given. Refuses to\n" +
+						"run when Proton Mail has no filters. Shows the changes and asks first;\n" +
+						"--no-confirm doesn't ask.",
+					env:      accessTokenEnv,
+					examples: []string{"sync local --dry-run", "sync local", "sync local --no-delete"},
+					run:      runSyncLocal,
+				},
+			},
 		},
 	}
 	var setPaths func(cs []command, prefix string)
@@ -283,7 +299,7 @@ func printHelp(w io.Writer) {
 	printCommands(w, commands)
 	fmt.Fprintf(w, "\nFLAGS\n  -h, --help  Show help for command\n\n")
 	fmt.Fprintf(w, "EXAMPLES\n")
-	for _, e := range []string{"login", "list", "sync --dry-run", "sync", "sync local"} {
+	for _, e := range []string{"login", "list", "sync cloud --dry-run", "sync cloud", "sync local"} {
 		fmt.Fprintf(w, "  $ %s %s\n", p, e)
 	}
 	fmt.Fprintf(w, "\nLEARN MORE\n")

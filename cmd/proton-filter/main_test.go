@@ -306,10 +306,10 @@ func TestRunSync(t *testing.T) {
 		wantMutations []string
 		wantRefreshes int
 	}{
-		{name: "no terminal and no --yes changes nothing", files: []string{"new"}, wantExit: 1, wantRefreshes: 1},
-		{name: "--yes deletes first, then creates", files: []string{"new"}, args: []string{"--yes"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
+		{name: "no terminal and no --no-confirm changes nothing", files: []string{"new"}, wantExit: 1, wantRefreshes: 1},
+		{name: "--no-confirm deletes first, then creates", files: []string{"new"}, args: []string{"--no-confirm"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
 		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--dry-run"}, wantRefreshes: 1},
-		{name: "an empty folder uses no token", args: []string{"--yes"}, wantExit: 1},
+		{name: "an empty folder uses no token", args: []string{"--no-confirm"}, wantExit: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

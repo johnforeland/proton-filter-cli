@@ -360,8 +360,8 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	// rename on a free plan: the delete must free the only slot before the
 	// create.
 	other := l.prefix + "other"
-	if exit := runSync([]string{"--yes", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
-		t.Fatalf("sync --yes exited %d", exit)
+	if exit := runSync([]string{"--no-confirm", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
+		t.Fatalf("sync cloud --no-confirm exited %d", exit)
 	}
 	if l.find(name) != nil {
 		t.Fatal("sync: the filter with no local file is still on the server")

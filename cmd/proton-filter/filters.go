@@ -184,25 +184,45 @@ func fileName(name string) (string, error) {
 	return name + ".sieve", nil
 }
 
-// confirm asks whether to go on, unless yes is set. "View details" calls
-// details and asks again. When it returns false, the command ends with exit:
-// 0 if the person stopped it, 1 if there was no terminal to ask in.
-func confirm(question, action string, yes bool, details func()) (ok bool, exit int) {
-	if yes {
-		return true, 0
+// choice is what the person chose when asked to confirm.
+type choice int
+
+const (
+	stopped     choice = iota // stop, changing nothing
+	goAhead                   // make every change
+	keepDeleted               // make every change except deletions
+)
+
+// confirm asks whether to go on, unless noConfirm is set. With
+// offerNoDelete, "Start without deletion" is offered too. "View details"
+// calls details and asks again. When it returns stopped, the command ends
+// with exit: 0 if the person stopped it, 1 if there was no terminal to ask in.
+func confirm(question, action string, offerNoDelete, noConfirm bool, details func()) (a choice, exit int) {
+	if noConfirm {
+		return goAhead, 0
 	}
 	if !interactive() {
-		fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --yes to go ahead without asking")
-		return false, 1
+		fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
+		return stopped, 1
 	}
+	options := []string{action}
+	if offerNoDelete {
+		options = append(options, "Start without deletion")
+	}
+	options = append(options, "View details", "Stop")
 	for {
-		i, ok := choose(question, []string{action, "View details", "Stop"})
-		switch {
-		case !ok || i == 2:
+		i, ok := choose(question, options)
+		if !ok {
+			i = len(options) - 1
+		}
+		switch options[i] {
+		case "Stop":
 			fmt.Fprintln(os.Stderr, "Stopped. Nothing was changed.")
-			return false, 0
-		case i == 0:
-			return true, 0
+			return stopped, 0
+		case action:
+			return goAhead, 0
+		case "Start without deletion":
+			return keepDeleted, 0
 		}
 		details()
 		fmt.Println()
@@ -285,21 +305,26 @@ func runList(args []string) int {
 
 // ---- Proton Mail ← local: sync and update ----
 
-func runSync(args []string) int   { return pushFilters("sync", args) }
-func runUpdate(args []string) int { return pushFilters("update", args) }
+func runSync(args []string) int   { return pushFilters("sync cloud", args) }
+func runUpdate(args []string) int { return pushFilters("update cloud", args) }
 
 // pushFilters changes Proton Mail to match the local files: everything for
-// sync, only filters on both sides for update.
+// sync cloud, only filters on both sides for update cloud.
 func pushFilters(name string, args []string) int {
+	isSync := name == "sync cloud"
 	fs, common := newFlagSet(name)
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
 	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
 	skipCheck := fs.Bool("skip-lint", false, "Skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
-	yes := fs.Bool("yes", false, "Don't ask before making the changes")
+	noConfirm := fs.Bool("no-confirm", false, "Don't ask before making the changes")
+	noDelete := false
+	if isSync {
+		fs.BoolVar(&noDelete, "no-delete", false, "Keep filters on Proton Mail that have no local file")
+	}
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	opts := syncer.Options{Delete: name == "sync", UpdateOnly: name == "update"}
+	opts := syncer.Options{Delete: isSync && !noDelete, UpdateOnly: !isSync}
 
 	// Everything local is checked before the session token is spent.
 	local, ok := loadLocal(*filtersDir, false)
@@ -337,13 +362,18 @@ func pushFilters(name string, args []string) int {
 		return 0
 	}
 
-	summary := fmt.Sprintf("%d changed", counts[syncer.ActionUpdate])
-	if name == "sync" {
-		summary = fmt.Sprintf("%d new, %d changed, %d deleted", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete])
+	question := fmt.Sprintf("Update cloud: %d changed. Go ahead?", counts[syncer.ActionUpdate])
+	action := "Start update"
+	if isSync {
+		question = fmt.Sprintf("Sync to cloud: %d new, %d changed, %d deleted. Go ahead?", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete])
+		action = "Start sync"
 	}
-	if ok, exit := confirm(fmt.Sprintf("%s Proton Mail: %s. Go ahead?", strings.ToUpper(name[:1])+name[1:], summary),
-		"Start "+name, *yes, func() { printPlan(plan, true) }); !ok {
+	a, exit := confirm(question, action, counts[syncer.ActionDelete] > 0, *noConfirm, func() { printPlan(plan, true) })
+	switch a {
+	case stopped:
 		return exit
+	case keepDeleted:
+		opts.Delete = false
 	}
 
 	spin("Changing filters on Proton Mail…")
@@ -457,10 +487,13 @@ func pullFilters(name string, args []string) int {
 	common.allowArgs = name == "fetch"
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
 	filtersDir := fs.String("filters-dir", "./filters", "Write .sieve files to `dir`")
-	yes := fs.Bool("yes", false, "Don't ask before changing local files")
-	all := false
-	if name == "fetch" {
+	noConfirm := fs.Bool("no-confirm", false, "Don't ask before changing local files")
+	all, noDelete := false, false
+	switch name {
+	case "fetch":
 		fs.BoolVar(&all, "all", false, "Fetch every filter")
+	case "sync local":
+		fs.BoolVar(&noDelete, "no-delete", false, "Keep local files that have no filter on Proton Mail")
 	}
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -533,7 +566,7 @@ func pullFilters(name string, args []string) int {
 		}
 		changes = append(changes, localChange{action, n, filepath.Join(*filtersDir, file), script, f.Sieve})
 	}
-	if name == "sync local" {
+	if name == "sync local" && !noDelete {
 		for _, n := range slices.Sorted(maps.Keys(local)) {
 			if _, ok := remote[n]; !ok {
 				changes = append(changes, localChange{remove, n, filepath.Join(*filtersDir, n+".sieve"), local[n], ""})
@@ -556,8 +589,12 @@ func pullFilters(name string, args []string) int {
 	// Writing new files loses nothing, so only overwrites and deletes ask.
 	if counts[overwrite]+counts[remove] > 0 {
 		question := fmt.Sprintf("Local files: %d new, %d overwritten, %d deleted. Go ahead?", counts[writeNew], counts[overwrite], counts[remove])
-		if ok, exit := confirm(question, "Write files", *yes, func() { printLocalPlan(changes, true) }); !ok {
+		a, exit := confirm(question, "Write files", counts[remove] > 0, *noConfirm, func() { printLocalPlan(changes, true) })
+		switch a {
+		case stopped:
 			return exit
+		case keepDeleted:
+			changes = slices.DeleteFunc(changes, func(c localChange) bool { return c.action == remove })
 		}
 	}
 

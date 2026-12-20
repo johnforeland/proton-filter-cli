@@ -49,7 +49,7 @@ Keep pull request descriptions short: a few bullets under **Features**, **Bugs**
 
 ## Ground rules
 
-- Commands that change filters or files show the changes and ask first; outside a terminal they need `--yes`.
+- Commands that change filters or files show the changes and ask first; outside a terminal they need `--no-confirm`.
 - Menu entries are commands you can type, and run exactly as typed.
 - Lint locally before logging in, and with Proton before changing anything.
 - Refresh tokens are single-use: save the new one before any other request.

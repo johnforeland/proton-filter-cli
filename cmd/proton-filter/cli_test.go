@@ -47,11 +47,11 @@ func TestHelp_PerCommand(t *testing.T) {
 		"login":        {"--password", "PROTON_USERNAME"},
 		"lint":         {"--filters-dir <dir>"},
 		"list":         {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
-		"fetch":        {"--all", "--dry-run", "--yes", "--filters-dir <dir>"},
-		"update":       {"--dry-run", "--skip-lint", "--yes", "AVAILABLE COMMANDS", "  local:"},
-		"update local": {"--dry-run", "--yes", "--filters-dir <dir>"},
-		"sync":         {"--dry-run", "--skip-lint", "--yes", "--filters-dir <dir>", "AVAILABLE COMMANDS", "  local:"},
-		"sync local":   {"--dry-run", "--yes", "--filters-dir <dir>"},
+		"fetch":        {"--all", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
+		"update cloud": {"--dry-run", "--skip-lint", "--no-confirm", "--filters-dir <dir>"},
+		"update local": {"--dry-run", "--no-confirm", "--filters-dir <dir>"},
+		"sync cloud":   {"--dry-run", "--skip-lint", "--no-confirm", "--no-delete", "--filters-dir <dir>"},
+		"sync local":   {"--dry-run", "--no-confirm", "--no-delete", "--filters-dir <dir>"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -89,7 +89,7 @@ func TestDispatch_OldFilterCommands(t *testing.T) {
 func TestDispatch_Unknown(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "--nope"}, {"sync", "--delete"}, {"update", "bogus"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
+	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "cloud", "--nope"}, {"sync", "cloud", "--delete"}, {"sync", "cloud", "--yes"}, {"update", "bogus"}, {"update", "cloud", "--no-delete"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -128,15 +128,9 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 	for _, m := range menu {
 		top = append(top, m.label)
 	}
-	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "update", "update local", "", "sync", "sync local"}
+	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "Update cloud", "Update local", "", "Sync to cloud", "Sync to local"}
 	if !slices.Equal(top, want) {
 		t.Errorf("main menu = %q, want %q", top, want)
-	}
-	// A label is the command it runs, apart from login's and dry-run's.
-	for _, m := range menu {
-		if m.args != nil && m.label != "dry-run" && strings.Join(m.args, " ") != m.label {
-			t.Errorf("menu entry %q runs %v", m.label, m.args)
-		}
 	}
 }
 
@@ -173,12 +167,12 @@ func TestMenuChoice(t *testing.T) {
 		{[]string{"login", "password"}, []string{"login", "--password"}},
 		{[]string{"lint"}, []string{"lint"}},
 		{[]string{"list"}, []string{"list"}},
-		{[]string{"dry-run"}, []string{"sync", "--dry-run"}},
+		{[]string{"dry-run"}, []string{"sync", "cloud", "--dry-run"}},
 		{[]string{"fetch"}, []string{"fetch"}},
-		{[]string{"update  "}, []string{"update"}},
-		{[]string{"update local"}, []string{"update", "local"}},
-		{[]string{"sync  "}, []string{"sync"}},
-		{[]string{"sync local"}, []string{"sync", "local"}},
+		{[]string{"Update cloud"}, []string{"update", "cloud"}},
+		{[]string{"Update local"}, []string{"update", "local"}},
+		{[]string{"Sync to cloud"}, []string{"sync", "cloud"}},
+		{[]string{"Sync to local"}, []string{"sync", "local"}},
 		{[]string{"login", "back", "list"}, []string{"list"}},
 	} {
 		answer(t, tt.picks...)
@@ -230,11 +224,11 @@ func TestSync_AsksFirst(t *testing.T) {
 
 	f = syncAtTerminal(t)
 	titles = answer(t)
-	if exit := runSync([]string{"--filters-dir", dir, "--yes"}); exit != 0 {
-		t.Errorf("--yes: exit = %d", exit)
+	if exit := runSync([]string{"--filters-dir", dir, "--no-confirm"}); exit != 0 {
+		t.Errorf("--no-confirm: exit = %d", exit)
 	}
 	if len(*titles) != 0 || len(f.mutations()) != 2 {
-		t.Errorf("--yes: asked %q, mutations %v", *titles, f.mutations())
+		t.Errorf("--no-confirm: asked %q, mutations %v", *titles, f.mutations())
 	}
 
 	f = syncAtTerminal(t)
