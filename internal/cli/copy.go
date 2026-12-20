@@ -15,6 +15,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+
+	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // ---- shared ----
@@ -41,7 +43,7 @@ func listOf(prefix string, names []string) string {
 }
 
 // backups names where the backup of each side will go.
-func backups(set settings, sides []string) map[string]string {
+func backups(set config.Settings, sides []string) map[string]string {
 	dirs := map[string]string{}
 	for _, side := range sides {
 		dirs[side] = backupDir(set, side)

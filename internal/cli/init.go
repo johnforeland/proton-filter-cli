@@ -8,29 +8,31 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+
+	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // init never moves anything. Changing the place only changes where the
 // program looks; it says where the old files are and how to go back.
 
 // describe says where a layout keeps things, in one line.
-func describe(c config) string {
-	if c.Layout == layoutSingle {
+func describe(c config.Config) string {
+	if c.Layout == config.LayoutSingle {
 		return "Single profile: " + paths.Tilde(c.Root) + "/filters, backups"
 	}
 	return "Multiple profiles: " + paths.Tilde(c.Root) + "/<profile>/filters, backups"
 }
 
 // sameSetup reports whether two configs keep things in the same place.
-func sameSetup(a, b config) bool { return a.Root == b.Root && a.Layout == b.Layout }
+func sameSetup(a, b config.Config) bool { return a.Root == b.Root && a.Layout == b.Layout }
 
 // initCommand is the command line that sets c up again.
-func initCommand(c config) string {
-	if app, err := appDir(); err == nil && c.Root == app && c.Layout == layoutFlat {
+func initCommand(c config.Config) string {
+	if app, err := appDir(); err == nil && c.Root == app && c.Layout == config.LayoutFlat {
 		return prog() + " init --app"
 	}
 	flag := "--profiles-in"
-	if c.Layout == layoutSingle {
+	if c.Layout == config.LayoutSingle {
 		flag = "--default-in"
 	}
 	return prog() + " init " + flag + " " + paths.ShellQuote(paths.Tilde(c.Root))
@@ -38,7 +40,7 @@ func initCommand(c config) string {
 
 // afterChange says what init didn't do: it moved nothing. It names the old
 // place and the command that goes back to it.
-func afterChange(old, nw config) {
+func afterChange(old, nw config.Config) {
 	if sameSetup(old, nw) {
 		return
 	}
@@ -58,7 +60,7 @@ func afterChange(old, nw config) {
 // that stays on screen: the answers so far, then the question being asked.
 // Esc or Back goes one step back and drops the last answer; Esc on the first
 // step, or Cancel, gives up. ok is false if the person cancelled.
-func askInit(old config, title string) (nw config, ok bool) {
+func askInit(old config.Config, title string) (nw config.Config, ok bool) {
 	app, _ := appDir()
 	var answers []string
 	custom := false
@@ -86,11 +88,11 @@ func askInit(old config, title string) (nw config, ok bool) {
 			}
 			i, _, picked := showScreen(block("Stored in:"), rows)
 			if !picked || i == 3 {
-				return config{}, false
+				return config.Config{}, false
 			}
-			nw = config{Profile: old.Profile}
+			nw = config.Config{Profile: old.Profile}
 			if i == 0 {
-				nw.Root, nw.Layout, custom = app, layoutFlat, false
+				nw.Root, nw.Layout, custom = app, config.LayoutFlat, false
 				answers = append(answers, "Stored in: App folder")
 				step = 3
 			} else {
@@ -147,10 +149,10 @@ func askInit(old config, title string) (nw config, ok bool) {
 				step = 1
 				continue
 			}
-			nw.Layout = layoutFlat
+			nw.Layout = config.LayoutFlat
 			label := "Multiple profiles"
 			if i == 1 {
-				nw.Layout, label = layoutSingle, "Single profile"
+				nw.Layout, label = config.LayoutSingle, "Single profile"
 			}
 			answers = append(answers, "Profiles: "+label)
 			step = 3
@@ -158,7 +160,7 @@ func askInit(old config, title string) (nw config, ok bool) {
 			j, _, picked := showScreen(block(""), []ui.Row{{Text: "Apply"}, {Text: "Back"}, {Text: "Cancel"}})
 			switch {
 			case !picked || j == 2:
-				return config{}, false
+				return config.Config{}, false
 			case j == 1:
 				back()
 				step = 0
@@ -173,7 +175,7 @@ func askInit(old config, title string) (nw config, ok bool) {
 }
 
 // applyInit saves the config and says what changed.
-func applyInit(old, nw config) int {
+func applyInit(old, nw config.Config) int {
 	if err := saveConfig(nw); err != nil {
 		fmt.Fprintf(os.Stderr, "error: saving the setup: %v\n", err)
 		return 1
@@ -249,15 +251,15 @@ func runInit(args []string) int {
 		return applyInit(old, nw)
 	}
 
-	nw := config{Profile: old.Profile}
+	nw := config.Config{Profile: old.Profile}
 	switch {
 	case *useApp:
 		app, _ := appDir()
-		nw.Root, nw.Layout = app, layoutFlat
+		nw.Root, nw.Layout = app, config.LayoutFlat
 	default:
-		dir, layout := *profilesIn, layoutFlat
+		dir, layout := *profilesIn, config.LayoutFlat
 		if *defaultIn != "" {
-			dir, layout = *defaultIn, layoutSingle
+			dir, layout = *defaultIn, config.LayoutSingle
 		}
 		root, err := paths.Abs(dir)
 		if err != nil {

@@ -13,6 +13,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+
+	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // Every sync, copy and delete first backs up each side it changes:
@@ -53,7 +55,7 @@ func newChange(name, action, local, remote string) eventChange {
 }
 
 // backupDir is where a backup of side ("proton" or "local") made now goes.
-func backupDir(s settings, side string) string {
+func backupDir(s config.Settings, side string) string {
 	return filepath.Join(s.BackupDir, side, now().UTC().Format("20060102T150405Z"))
 }
 
@@ -126,7 +128,7 @@ func backedUp(dirs map[string]string) {
 
 // writeBackups backs up each side in dirs, whole, before anything changes.
 // It says what went wrong and returns false if one can't be written.
-func writeBackups(set settings, dirs map[string]string, b both, events map[string]event) bool {
+func writeBackups(set config.Settings, dirs map[string]string, b both, events map[string]event) bool {
 	for side, dir := range dirs {
 		scripts := b.local
 		if side == sideProton {

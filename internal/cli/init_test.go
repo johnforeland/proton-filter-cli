@@ -10,6 +10,7 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
 
+	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // typed makes readLine return the given lines in turn.
@@ -67,7 +68,7 @@ func TestFirstRun(t *testing.T) {
 	screenAnswers(t, screenStep{})
 	stdout(t, func() { firstRun() })
 	c, ok, _ := loadConfig()
-	if !ok || c.Root != app || c.Layout != layoutFlat {
+	if !ok || c.Root != app || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v, saved %v", c, ok)
 	}
 	// With a config it doesn't ask again: a screen would fail the test.
@@ -205,7 +206,7 @@ func TestInit_Flags(t *testing.T) {
 		}
 	})
 	c, ok, _ := loadConfig()
-	if !ok || c.Root != root || c.Layout != layoutFlat {
+	if !ok || c.Root != root || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v", c)
 	}
 	if got, _ := profileFolder("work"); got != filepath.Join(root, "work") {
@@ -222,7 +223,7 @@ func TestInit_Flags(t *testing.T) {
 	// Only the default profile in a folder: the way back names that folder.
 	single := t.TempDir()
 	out = stdout(t, func() { runInit([]string{"--default-in", single}) })
-	if c, _, _ := loadConfig(); c.Root != single || c.Layout != layoutSingle {
+	if c, _, _ := loadConfig(); c.Root != single || c.Layout != config.LayoutSingle {
 		t.Errorf("config = %+v", c)
 	}
 	if want := "init --profiles-in " + paths.ShellQuote(paths.Tilde(root)); !strings.Contains(out, want) {
@@ -289,7 +290,7 @@ func TestInit_Wizard(t *testing.T) {
 	})
 	c, ok, _ := loadConfig()
 	got, _ := filepath.EvalSymlinks(filepath.Dir(c.Root))
-	if !ok || got != real || filepath.Base(c.Root) != "mine" || c.Layout != layoutFlat {
+	if !ok || got != real || filepath.Base(c.Root) != "mine" || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v", c)
 	}
 	// The first screen offers the app folder and a folder of your own, and
@@ -319,7 +320,7 @@ func TestInit_WizardDefaultProfileFolder(t *testing.T) {
 		screenStep{choose: "Apply"},
 	)
 	stdout(t, func() { runInit(nil) })
-	if c, _, _ := loadConfig(); c.Root != dir || c.Layout != layoutSingle {
+	if c, _, _ := loadConfig(); c.Root != dir || c.Layout != config.LayoutSingle {
 		t.Errorf("config = %+v", c)
 	}
 }
@@ -327,13 +328,13 @@ func TestInit_WizardDefaultProfileFolder(t *testing.T) {
 func TestInit_WizardAppFolderAsksNothingElse(t *testing.T) {
 	setup(t, &fakeAPI{})
 	atTerminal(t)
-	if err := saveConfig(config{Root: t.TempDir(), Layout: layoutSingle}); err != nil {
+	if err := saveConfig(config.Config{Root: t.TempDir(), Layout: config.LayoutSingle}); err != nil {
 		t.Fatal(err)
 	}
 	screenAnswers(t, screenStep{choose: "App folder"}, screenStep{choose: "Apply"})
 	stdout(t, func() { runInit(nil) })
 	app, _ := appDir()
-	if c, _, _ := loadConfig(); c.Root != app || c.Layout != layoutFlat {
+	if c, _, _ := loadConfig(); c.Root != app || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v", c)
 	}
 }
@@ -389,7 +390,7 @@ func TestInit_EmptyPathIsTheCurrentFolder(t *testing.T) {
 	stdout(t, func() { runInit(nil) })
 	c, ok, _ := loadConfig()
 	got, _ := filepath.EvalSymlinks(c.Root)
-	if !ok || got != real || c.Layout != layoutSingle {
+	if !ok || got != real || c.Layout != config.LayoutSingle {
 		t.Errorf("config = %+v", c)
 	}
 }
@@ -398,12 +399,12 @@ func TestInitCommand_GoesBack(t *testing.T) {
 	setup(t, &fakeAPI{})
 	app, _ := appDir()
 	for _, tt := range []struct {
-		c    config
+		c    config.Config
 		want string
 	}{
-		{config{Root: app, Layout: layoutFlat}, prog() + " init --app"},
-		{config{Root: "/data/it's here", Layout: layoutFlat}, prog() + " init --profiles-in '/data/it'\\''s here'"},
-		{config{Root: "/data/x", Layout: layoutSingle}, prog() + " init --default-in '/data/x'"},
+		{config.Config{Root: app, Layout: config.LayoutFlat}, prog() + " init --app"},
+		{config.Config{Root: "/data/it's here", Layout: config.LayoutFlat}, prog() + " init --profiles-in '/data/it'\\''s here'"},
+		{config.Config{Root: "/data/x", Layout: config.LayoutSingle}, prog() + " init --default-in '/data/x'"},
 	} {
 		if got := initCommand(tt.c); got != tt.want {
 			t.Errorf("initCommand(%+v) = %s, want %s", tt.c, got, tt.want)
@@ -469,7 +470,7 @@ func TestInit_WizardIsOneBlock(t *testing.T) {
 		screenStep{choose: "Apply"},
 	)
 	var ok bool
-	stderrOf(t, func() { _, ok = askInit(config{}, "First-time Init") })
+	stderrOf(t, func() { _, ok = askInit(config.Config{}, "First-time Init") })
 	if !ok {
 		t.Fatal("cancelled")
 	}

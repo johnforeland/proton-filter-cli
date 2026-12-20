@@ -23,7 +23,7 @@ func chooseProfile(current string) string {
 		return current
 	}
 	for {
-		names := profilesIn(cfg)
+		names := cfg.Profiles()
 		rows := make([]ui.Row, 0, len(names)+2)
 		for _, n := range names {
 			rows = append(rows, ui.Row{Text: n, Focus: n == current})
@@ -46,7 +46,7 @@ func chooseProfile(current string) string {
 				fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
 				continue
 			}
-			if _, err := cfg.folder(name); err != nil {
+			if _, err := folderOf(cfg, name); err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
 				continue
 			}
@@ -67,7 +67,7 @@ func startProfile() string {
 	if err != nil {
 		return "default"
 	}
-	names := profilesIn(cfg)
+	names := cfg.Profiles()
 	previous := cfg.Profile
 	if !slices.Contains(names, previous) {
 		previous = "default"

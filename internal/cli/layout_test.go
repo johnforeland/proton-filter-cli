@@ -6,13 +6,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // useLayout saves a config with the given layout under a fresh root.
 func useLayout(t *testing.T, layout string) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := saveConfig(config{Root: root, Layout: layout}); err != nil {
+	if err := saveConfig(config.Config{Root: root, Layout: layout}); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -24,11 +26,11 @@ func TestConfig_Folders(t *testing.T) {
 		layout, profile, want string
 		bad                   bool
 	}{
-		{layoutFlat, "work", "/r/work", false},
-		{layoutSingle, "default", "/r", false},
-		{layoutSingle, "work", "", true},
+		{config.LayoutFlat, "work", "/r/work", false},
+		{config.LayoutSingle, "default", "/r", false},
+		{config.LayoutSingle, "work", "", true},
 	} {
-		got, err := config{Root: root, Layout: tt.layout}.folder(tt.profile)
+		got, err := config.Config{Root: root, Layout: tt.layout}.Folder(tt.profile)
 		if (err != nil) != tt.bad || got != tt.want {
 			t.Errorf("%s/%s: %q, %v; want %q (bad %v)", tt.layout, tt.profile, got, err, tt.want, tt.bad)
 		}
@@ -39,7 +41,7 @@ func TestConfig_DefaultsToTheAppFolder(t *testing.T) {
 	setup(t, &fakeAPI{})
 	app, _ := appDir()
 	c, exists, err := loadConfig()
-	if err != nil || exists || c.Root != app || c.Layout != layoutFlat {
+	if err != nil || exists || c.Root != app || c.Layout != config.LayoutFlat {
 		t.Errorf("config = %+v, exists %v, %v", c, exists, err)
 	}
 	if got, _ := profileFolder("default"); got != filepath.Join(app, "default") {
@@ -54,18 +56,18 @@ func TestConfig_DefaultsToTheAppFolder(t *testing.T) {
 
 func TestProfilesIn(t *testing.T) {
 	setup(t, &fakeAPI{})
-	root := useLayout(t, layoutFlat)
+	root := useLayout(t, config.LayoutFlat)
 	for _, d := range []string{"work/filters", "alpha/backups", "empty", "Bad Name/filters"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c, _, _ := loadConfig()
-	if got, want := profilesIn(c), []string{"default", "alpha", "work"}; !slices.Equal(got, want) {
+	if got, want := c.Profiles(), []string{"default", "alpha", "work"}; !slices.Equal(got, want) {
 		t.Errorf("profiles = %v, want %v", got, want)
 	}
-	c.Layout = layoutSingle
-	if got := profilesIn(c); !slices.Equal(got, []string{"default"}) {
+	c.Layout = config.LayoutSingle
+	if got := c.Profiles(); !slices.Equal(got, []string{"default"}) {
 		t.Errorf("single: %v", got)
 	}
 }
@@ -74,7 +76,7 @@ func TestProfilesIn(t *testing.T) {
 // can be committed; in memory they are absolute.
 func TestSettings_RelativeOnDisk(t *testing.T) {
 	setup(t, &fakeAPI{})
-	root := useLayout(t, layoutFlat)
+	root := useLayout(t, config.LayoutFlat)
 	stdout(t, func() {
 		if exit := runSettings([]string{"backups-kept", "3"}); exit != 0 {
 			t.Fatalf("exit = %d", exit)
@@ -99,7 +101,7 @@ func TestSettings_RelativeOnDisk(t *testing.T) {
 	if err := os.Rename(filepath.Join(root, "default", "settings.json"), filepath.Join(moved, "settings.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveConfig(config{Root: moved, Layout: layoutSingle}); err != nil {
+	if err := saveConfig(config.Config{Root: moved, Layout: config.LayoutSingle}); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := loadSettings("default"); s.FiltersDir != filepath.Join(moved, "mine") {
@@ -109,7 +111,7 @@ func TestSettings_RelativeOnDisk(t *testing.T) {
 
 func TestSettings_SingleLayoutHasOnlyDefault(t *testing.T) {
 	setup(t, &fakeAPI{})
-	root := useLayout(t, layoutSingle)
+	root := useLayout(t, config.LayoutSingle)
 	stdout(t, func() {
 		if exit := runSettings([]string{"--profile", "work", "backups-kept", "3"}); exit != 1 {
 			t.Errorf("work: exit = %d, want 1", exit)
