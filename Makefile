@@ -47,4 +47,4 @@ sync-dry-run: build
 
 ## List all filters currently on the server.
 list: build
-	./$(BINARY) list --profile $(PROFILE)
+	./$(BINARY) filter current --profile $(PROFILE)

@@ -355,7 +355,7 @@ func plural(n int, one, many string) string {
 // ---- list ----
 
 func runList(args []string) int {
-	fs, common := newFlagSet("list")
+	fs, common := newFlagSet("filter current")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}

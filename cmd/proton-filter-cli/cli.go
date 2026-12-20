@@ -37,14 +37,14 @@ var commands []command
 // typed; the line is printed before it runs.
 var menu = []menuItem{
 	{label: "login", sub: []menuItem{
-		{label: "login qr", args: []string{"login"}, short: "Scan a QR code with a signed-in Proton app"},
-		{label: "login password", args: []string{"login", "--password"}, short: "Type your username, password and 2FA code"},
+		{label: "qr", args: []string{"login"}, short: "Scan a QR code with a signed-in Proton app"},
+		{label: "password", args: []string{"login", "--password"}, short: "Type your username, password and 2FA code"},
 	}},
-	{label: "list", args: []string{"list"}},
 	{label: "filter", sub: []menuItem{
-		{label: "filter lint", args: []string{"filter", "lint"}},
-		{label: "filter sync dry-run", args: []string{"filter", "sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
-		{label: "filter sync start", args: []string{"filter", "sync"}, short: "Show the changes, then ask before applying them"},
+		{label: "lint", args: []string{"filter", "lint"}},
+		{label: "current", args: []string{"filter", "current"}},
+		{label: "dry-run", args: []string{"filter", "sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
+		{label: "sync", args: []string{"filter", "sync"}, short: "Show the changes, then ask before applying them"},
 	}},
 }
 
@@ -86,18 +86,10 @@ func init() {
 			run:      runLogin,
 		},
 		{
-			name:     "list",
-			short:    "List the filters on Proton Mail",
-			long:     "Prints every filter on the account, with its status and priority.",
-			env:      accessTokenEnv,
-			examples: []string{"list", "list --profile test"},
-			run:      runList,
-		},
-		{
 			name:     "filter",
-			short:    "Lint and sync local filters",
+			short:    "Lint, show and sync filters",
 			long:     "Work with the .sieve files in --filters-dir; each file name is a filter name.",
-			examples: []string{"filter lint", "filter sync --dry-run", "filter sync"},
+			examples: []string{"filter lint", "filter current", "filter sync --dry-run", "filter sync"},
 			sub: []command{
 				{
 					name:  "lint",
@@ -107,6 +99,14 @@ func init() {
 						"file:line:col. Accepts --profile like every command, but doesn't use it.",
 					examples: []string{"filter lint", "filter lint --filters-dir ./filters"},
 					run:      runCheck,
+				},
+				{
+					name:     "current",
+					short:    "List the filters on Proton Mail now",
+					long:     "Prints every filter on the account, with its status and Sieve version.",
+					env:      accessTokenEnv,
+					examples: []string{"filter current", "filter current --profile test"},
+					run:      runList,
 				},
 				{
 					name:  "sync",
@@ -227,7 +227,7 @@ func printHelp(w io.Writer) {
 	printCommands(w, commands)
 	fmt.Fprintf(w, "\nFLAGS\n  -h, --help  Show help for command\n\n")
 	fmt.Fprintf(w, "EXAMPLES\n")
-	for _, e := range []string{"login", "filter lint", "filter sync --dry-run", "filter sync"} {
+	for _, e := range []string{"login", "filter lint", "filter current", "filter sync --dry-run", "filter sync"} {
 		fmt.Fprintf(w, "  $ %s %s\n", p, e)
 	}
 	fmt.Fprintf(w, "\nLEARN MORE\n")

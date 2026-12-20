@@ -11,7 +11,7 @@ Go CLI and library that syncs local `.sieve` files to Proton Mail. There is no G
 - `make install-local` installs this checkout as `proton-filter-local`, for testing next to a released `proton-filter-cli`.
 - Tests are offline (`httptest`, and go-keyring's `MockInit` instead of the real keyring). The exception is `cmd/proton-filter-cli/live_test.go` (build tag `live`), which CI's Integration job runs on pull requests against the test account. It deletes every filter on that account, so never point it at a real one. Dry-run tests there must keep the write guard and the before/after snapshot.
 - `make test-session` (also run by the pre-push hook) refreshes the `test` keyring profile and sets CI's `PROTON_TEST_*` secrets. Don't run it unless asked; never read or print `.env`.
-- `login`, `list` and `filter sync` reach Proton. Run them only with `--profile test`, and `login` only when asked; `filter sync --dry-run` also rotates the token.
+- `login`, `filter current` and `filter sync` reach Proton. Run them only with `--profile test`, and `login` only when asked; `filter sync --dry-run` also rotates the token.
 
 ## Layout
 

@@ -28,12 +28,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "list", "filter"} {
+		for _, name := range []string{"login", "filter"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  sync:"} {
+		for _, gone := range []string{"  check:", "  sync:", "  list:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -44,10 +44,10 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 func TestHelp_PerCommand(t *testing.T) {
 	setup(t, &fakeAPI{})
 	want := map[string][]string{
-		"login":       {"--password", "PROTON_USERNAME"},
-		"list":        {"PROTON_ACCESS_TOKEN"},
-		"filter lint": {"--filters-dir <dir>"},
-		"filter sync": {"--dry-run", "--delete", "--filters-dir <dir>", "--skip-lint", "--yes", "PROTON_ACCESS_TOKEN"},
+		"login":          {"--password", "PROTON_USERNAME"},
+		"filter current": {"PROTON_ACCESS_TOKEN"},
+		"filter lint":    {"--filters-dir <dir>"},
+		"filter sync":    {"--dry-run", "--delete", "--filters-dir <dir>", "--skip-lint", "--yes", "PROTON_ACCESS_TOKEN"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -79,7 +79,7 @@ func TestHelp_Group(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, s := range []string{"filter <command> [flags]", "  lint:", "  sync:"} {
+		for _, s := range []string{"filter <command> [flags]", "  lint:", "  current:", "  sync:"} {
 			if !strings.Contains(buf.String(), s) {
 				t.Errorf("%v: %q is missing from\n%s", args, s, buf)
 			}
@@ -90,7 +90,7 @@ func TestHelp_Group(t *testing.T) {
 func TestDispatch_Unknown(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"filter", "sync", "--nope"}, {"filter", "bogus"}, {"check"}, {"sync"}} {
+	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"filter", "sync", "--nope"}, {"filter", "bogus"}, {"check"}, {"sync"}, {"list"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -126,8 +126,19 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 	for _, m := range menu {
 		top = append(top, m.label)
 	}
-	if want := []string{"login", "list", "filter"}; !slices.Equal(top, want) {
+	if want := []string{"login", "filter"}; !slices.Equal(top, want) {
 		t.Errorf("main menu = %v, want %v", top, want)
+	}
+	var subs [][]string
+	for _, m := range menu {
+		var labels []string
+		for _, s := range m.sub {
+			labels = append(labels, s.label)
+		}
+		subs = append(subs, labels)
+	}
+	if want := [][]string{{"qr", "password"}, {"lint", "current", "dry-run", "sync"}}; !slices.EqualFunc(subs, want, slices.Equal[[]string]) {
+		t.Errorf("submenus = %v, want %v", subs, want)
 	}
 }
 
@@ -160,13 +171,13 @@ func TestMenuChoice(t *testing.T) {
 		picks []string
 		want  []string
 	}{
-		{[]string{"login", "login qr"}, []string{"login"}},
-		{[]string{"login", "login password"}, []string{"login", "--password"}},
-		{[]string{"filter", "filter lint"}, []string{"filter", "lint"}},
-		{[]string{"filter", "filter sync dry-run"}, []string{"filter", "sync", "--dry-run"}},
-		{[]string{"filter", "filter sync start"}, []string{"filter", "sync"}},
-		{[]string{"list"}, []string{"list"}},
-		{[]string{"filter", "back", "list"}, []string{"list"}},
+		{[]string{"login", "qr"}, []string{"login"}},
+		{[]string{"login", "password"}, []string{"login", "--password"}},
+		{[]string{"filter", "lint"}, []string{"filter", "lint"}},
+		{[]string{"filter", "current"}, []string{"filter", "current"}},
+		{[]string{"filter", "dry-run"}, []string{"filter", "sync", "--dry-run"}},
+		{[]string{"filter", "sync"}, []string{"filter", "sync"}},
+		{[]string{"filter", "back", "login", "qr"}, []string{"login"}},
 	} {
 		answer(t, tt.picks...)
 		got, ok := menuChoice(menu, "What do you want to run?")

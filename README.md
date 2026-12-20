@@ -44,7 +44,7 @@ make build
 
 ## CLI usage
 
-Run `proton-filter-cli` with no arguments to pick a command from a menu: **login** (QR code or password), **list**, and **filter** (lint, sync dry-run, sync start). Use the arrow keys and Enter; Esc goes back. Each entry is a command you could type, and it's printed before it runs. When it finishes, you're back at the menu. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> <subcommand> --help` shows a command's flags.
+Run `proton-filter-cli` with no arguments to pick a command from a menu: **login** (qr, password) and **filter** (lint, current, dry-run, sync). Use the arrow keys and Enter; Esc goes back. Each entry is a command you could type, and it's printed before it runs. When it finishes, you're back at the menu. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> <subcommand> --help` shows a command's flags.
 
 ### 1. Login (one-time setup)
 
@@ -81,10 +81,10 @@ In a terminal, `filter sync` first works out what would change and shows it as a
 
 `--delete` also removes filters you made in Proton Mail itself. It refuses to run if the folder has no `.sieve` files. Deletes are applied first, so a rename works even on Proton's free plan, which allows one active filter.
 
-### 3. List server-side filters
+### 3. Show the filters on Proton Mail
 
 ```bash
-proton-filter-cli list
+proton-filter-cli filter current
 ```
 
 ### 4. Lint filters offline
@@ -132,7 +132,7 @@ On macOS, the keyring library writes items with `/usr/bin/security`, so any proc
 | `PROTON_USERNAME` | `login --password` | Proton account username (prompted if unset) |
 | `PROTON_PASSWORD` | `login --password` | Proton account password (prompted if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Keep sessions in this file instead of the keyring |
-| `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `filter sync`, `list` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
+| `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `filter sync`, `filter current` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
 
 > The CLI never prints credentials.
 
