@@ -82,8 +82,8 @@ Building needs Go 1.26.3 or newer. You need a Proton Mail account; free accounts
 ## Quick start
 
 ```bash
-proton-filter login          # scan the QR code with the Proton app
-proton-filter settings filters-path ~/proton-filters   # where your .sieve files live
+proton-filter init                                     # where your .sieve files and backups live
+proton-filter login                                    # scan the QR code with the Proton app
 proton-filter copy --from proton --to local --all      # copy your existing filters there
 proton-filter list                                     # compare Proton Mail with the files
 proton-filter sync --from local --to proton            # make Proton Mail match the files
@@ -131,7 +131,7 @@ proton-filter <command> [subcommand] [flags]
 | `delete` | Delete chosen filters locally, from Proton Mail, or both |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
-| `init` | Choose where filters and backups are stored, and move existing profiles |
+| `init` | Choose where filters and backups are stored |
 
 Each file's name, without `.sieve`, is the filter's name in Proton Mail. Commands read the folder in the `filters-path` setting unless you pass `--filters-dir <dir>`; see [Settings](#settings). `proton-filter <command> --help` shows every flag.
 
