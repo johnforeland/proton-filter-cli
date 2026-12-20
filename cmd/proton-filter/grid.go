@@ -143,7 +143,6 @@ func grid(in io.Reader, out io.Writer, header, cols []string, rows [][]cell, act
 	build := func() []string {
 		var lines []string
 		lines = append(lines, header...)
-		lines = append(lines, "\x1b[2m(↑/↓/←/→ to move, space to tick or open, enter to choose, esc to go back)\x1b[0m")
 		var b strings.Builder
 		b.WriteString("  ")
 		for i, t := range cols {

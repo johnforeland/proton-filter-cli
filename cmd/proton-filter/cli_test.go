@@ -135,7 +135,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "profile", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}
@@ -153,8 +153,8 @@ func TestMenu_Layout(t *testing.T) {
 			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}
 	}
-	if rows[0].text != "" || !rows[1].title || rows[1].selectable() {
-		t.Errorf("the menu should start with a gap, then a title that can't be chosen: %+v", rows[:2])
+	if !rows[0].title || rows[0].selectable() {
+		t.Errorf("the menu should start with a title that can't be chosen, with no gap of its own: %+v", rows[0])
 	}
 	for _, r := range rows {
 		if r.focus != (plain(r.text) == "settings        Show or change settings") {

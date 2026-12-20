@@ -13,11 +13,10 @@ import (
 	"text/tabwriter"
 )
 
-// settings are kept in one JSON file per profile, in the profile's folder:
-//
-//	<app folder>/<profile>/settings.json
-//	<app folder>/<profile>/filters
-//	<app folder>/<profile>/backups
+// settings are kept in one JSON file per profile, next to its filters and
+// backups (where depends on the layout, see layout.go). In the file the two
+// folders are relative to the file, so it can be committed; in memory they
+// are absolute.
 type settings struct {
 	// FiltersDir holds the .sieve files, unless --filters-dir says otherwise.
 	FiltersDir string `json:"filters_dir"`
@@ -38,17 +37,8 @@ var appDir = func() (string, error) {
 	return filepath.Join(dir, "proton-filter"), nil
 }
 
-// profileDir is the folder of one profile.
-func profileDir(profile string) (string, error) {
-	dir, err := appDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, profile), nil
-}
-
 func settingsFile(profile string) (string, error) {
-	dir, err := profileDir(profile)
+	dir, err := profileFolder(profile)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +46,7 @@ func settingsFile(profile string) (string, error) {
 }
 
 func defaultSettings(profile string) (settings, error) {
-	dir, err := profileDir(profile)
+	dir, err := profileFolder(profile)
 	if err != nil {
 		return settings{}, err
 	}
@@ -89,18 +79,22 @@ func loadSettings(profile string) (settings, error) {
 	if err != nil {
 		return s, err
 	}
+	d := s
 	if err := json.Unmarshal(data, &s); err != nil {
 		return s, fmt.Errorf("reading %s: %w", file, err)
 	}
-	d, _ := defaultSettings(profile)
 	if s.BackupsKept < 1 {
 		s.BackupsKept = d.BackupsKept
 	}
-	if s.BackupDir == "" {
-		s.BackupDir = d.BackupDir
-	}
-	if s.FiltersDir == "" {
-		s.FiltersDir = d.FiltersDir
+	// Relative folders are relative to the settings file.
+	here := filepath.Dir(file)
+	for _, f := range []struct{ got, def *string }{{&s.BackupDir, &d.BackupDir}, {&s.FiltersDir, &d.FiltersDir}} {
+		switch {
+		case *f.got == "":
+			*f.got = *f.def
+		case !filepath.IsAbs(*f.got):
+			*f.got = filepath.Join(here, *f.got)
+		}
 	}
 	return s, nil
 }
@@ -112,6 +106,13 @@ func saveSettings(profile string, s settings) error {
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
+	}
+	// Folders are written relative to the file, so the file can be committed.
+	here := filepath.Dir(file)
+	for _, f := range []*string{&s.FiltersDir, &s.BackupDir} {
+		if rel, err := filepath.Rel(here, *f); err == nil {
+			*f = rel
+		}
 	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -198,10 +199,10 @@ func runSettings(args []string) int {
 	}
 
 	for {
-		header := []string{heading("Settings for profile " + profile), dim(file), ""}
+		header := []string{heading("Settings for profile " + profile), dim(tilde(file)), ""}
 		rows := []row{
-			{text: fmt.Sprintf("filters-path    %s", s.FiltersDir)},
-			{text: fmt.Sprintf("backup-path     %s", s.BackupDir)},
+			{text: fmt.Sprintf("filters-path    %s", tilde(s.FiltersDir))},
+			{text: fmt.Sprintf("backup-path     %s", tilde(s.BackupDir))},
 			{text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
 			{},
 			{text: "Back"},
@@ -230,11 +231,11 @@ func runSettings(args []string) int {
 func printSettings(profile string, s settings, file string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintf(w, "profile\t%s\n", profile)
-	fmt.Fprintf(w, "filters-path\t%s\n", s.FiltersDir)
-	fmt.Fprintf(w, "backup-path\t%s\n", s.BackupDir)
+	fmt.Fprintf(w, "filters-path\t%s\n", tilde(s.FiltersDir))
+	fmt.Fprintf(w, "backup-path\t%s\n", tilde(s.BackupDir))
 	fmt.Fprintf(w, "backups-kept\t%d\n", s.BackupsKept)
 	_ = w.Flush()
-	fmt.Println(dim("\nSaved in " + file + ". Change one with 'settings <name> <value>'."))
+	fmt.Println(dim("\nSaved in " + tilde(file) + ". Change one with 'settings <name> <value>'."))
 }
 
 // resolveDir is the folder of .sieve files: the --filters-dir flag if given,

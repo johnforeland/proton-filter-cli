@@ -23,6 +23,11 @@ import (
 var apiBase = api.DefaultAPIBase
 
 func main() {
+	// One blank line before anything else, so output never sits against the
+	// shell prompt. Nothing else adds space at the start.
+	if interactive() {
+		fmt.Fprintln(os.Stderr)
+	}
 	os.Exit(dispatch(os.Args[1:]))
 }
 
@@ -214,7 +219,7 @@ func runCheck(args []string) int {
 		return 1
 	}
 	if len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: no .sieve files in %q\n", dir)
+		fmt.Fprintf(os.Stderr, "error: no .sieve files in %s\n", tilde(dir))
 		return 1
 	}
 	if !checkScripts(dir, local) {

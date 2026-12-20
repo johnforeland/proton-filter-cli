@@ -107,7 +107,7 @@ func TestSyncToProton_Screens(t *testing.T) {
 		t.Errorf("checkboxes = %+v; want create and delete ticked, update disabled", choice.rows[:3])
 	}
 	confirm := plain(strings.Join((*seen)[2].header, "\n"))
-	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "backup of the existing proton rules", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
+	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "Backup of proton first", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
 		if !strings.Contains(confirm, s) {
 			t.Errorf("%q is missing from the confirmation:\n%s", s, confirm)
 		}

@@ -152,10 +152,7 @@ func screen(in io.Reader, out io.Writer, header []string, rows []row) (int, []ro
 			sel = i
 		}
 	}
-	height := len(rows)
-	if len(header) > 0 {
-		height += len(header) + 1
-	}
+	height := len(rows) + len(header)
 	draw := func(first bool) {
 		if !first {
 			fmt.Fprintf(out, "\x1b[%dA", height)
@@ -163,9 +160,6 @@ func screen(in io.Reader, out io.Writer, header []string, rows []row) (int, []ro
 		fmt.Fprint(out, "\r\x1b[J")
 		for _, h := range header {
 			fmt.Fprintf(out, "%s\r\n", h)
-		}
-		if len(header) > 0 {
-			fmt.Fprint(out, "\x1b[2m(↑/↓ to move, space to tick, enter to choose, esc to go back)\x1b[0m\r\n")
 		}
 		for i, r := range rows {
 			if r.title {

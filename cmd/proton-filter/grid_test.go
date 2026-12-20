@@ -258,3 +258,17 @@ func TestSettings_LegacyFileKeepsBackupCount(t *testing.T) {
 		t.Errorf("settings = %+v", s)
 	}
 }
+
+// Screens and tables don't print a line of key hints.
+func TestScreens_HaveNoKeyHints(t *testing.T) {
+	var out bytes.Buffer
+	k := keys{"\r"}
+	screen(&k, &out, []string{"title", ""}, []row{{text: "One"}, {text: "Two"}})
+	k = keys{"\x1b"}
+	grid(&k, &out, []string{"title"}, []string{"Name", "A"}, [][]cell{{{text: "x"}, {kind: cellCheck}}}, nil, gridPos{}, 80)
+	for _, hint := range []string{"to move", "to tick", "to choose", "to go back", "↑/↓"} {
+		if strings.Contains(out.String(), hint) {
+			t.Errorf("a key hint (%q) is still shown:\n%s", hint, out.String())
+		}
+	}
+}
