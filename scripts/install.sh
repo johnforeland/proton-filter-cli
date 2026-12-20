@@ -6,6 +6,9 @@
 # Options (or the environment variables):
 #   --version <x.y.z>      PROTON_FILTER_VERSION      install this release, not the newest
 #   --install-dir <dir>    PROTON_FILTER_INSTALL_DIR  default: ~/.local/bin
+#   PROTON_FILTER_VERIFY=1  also check the checksums file's signature with
+#                           'gh attestation verify' (needs gh; releases from
+#                           after it was added)
 set -eu
 
 repo=johnforeland/proton-filter-cli
@@ -70,6 +73,12 @@ base=https://github.com/$repo/releases/download/v$version
 echo "Installing proton-filter $version ($os/$arch)"
 fetch "$base/$name" "$tmp/$name"
 fetch "$base/proton-filter-cli_${version}_checksums.txt" "$tmp/checksums.txt"
+
+if [ "${PROTON_FILTER_VERIFY:-}" = 1 ]; then
+  command -v gh >/dev/null 2>&1 || { echo "error: PROTON_FILTER_VERIFY needs gh" >&2; exit 1; }
+  gh attestation verify "$tmp/checksums.txt" --repo "$repo" >/dev/null ||
+    { echo "error: the checksums file has no valid signature from $repo" >&2; exit 1; }
+fi
 
 want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/checksums.txt")
 [ -n "$want" ] || { echo "error: no checksum for $name" >&2; exit 1; }

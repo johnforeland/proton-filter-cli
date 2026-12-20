@@ -387,3 +387,22 @@ func TestValidateSieve_EditorIssueShape(t *testing.T) {
 		t.Errorf("error = %v, want it to name line 3", err)
 	}
 }
+
+func TestListFilters_StripsControlCharacters(t *testing.T) {
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(mustJSON(t, map[string]interface{}{
+			"Code":    1000,
+			"Filters": []Filter{{ID: "1", Name: "a\x1b[2Jb\x07", Sieve: "keep;\r\n\t\x1b]0;x\x07stop;\u009b"}},
+		}))
+	}))
+	got, err := client.ListFilters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Name != "a[2Jb" {
+		t.Errorf("Name = %q", got[0].Name)
+	}
+	if got[0].Sieve != "keep;\r\n\t]0;xstop;" {
+		t.Errorf("Sieve = %q", got[0].Sieve)
+	}
+}

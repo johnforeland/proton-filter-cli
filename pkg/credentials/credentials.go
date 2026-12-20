@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 
 	"github.com/zalando/go-keyring"
 )
@@ -117,6 +118,10 @@ type fileContents struct {
 }
 
 func (f File) read() (*fileContents, error) {
+	if info, err := os.Stat(f.Path); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("credentials file %q is readable by others (mode %04o); run: chmod 600 %q",
+			f.Path, info.Mode().Perm(), f.Path)
+	}
 	data, err := os.ReadFile(f.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &fileContents{Profiles: map[string]*Credentials{}}, nil
