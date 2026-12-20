@@ -8,6 +8,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // both holds the filters on each side: local files and filters on Proton Mail.
@@ -77,7 +79,7 @@ func runList(args []string) int {
 	}
 	names := b.names()
 	if len(names) == 0 {
-		fmt.Println("No filters on Proton Mail or in " + tilde(dir) + ".")
+		fmt.Println("No filters on Proton Mail or in " + paths.Tilde(dir) + ".")
 		return 0
 	}
 

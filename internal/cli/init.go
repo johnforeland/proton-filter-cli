@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // init never moves anything. Changing the place only changes where the
@@ -14,9 +16,9 @@ import (
 // describe says where a layout keeps things, in one line.
 func describe(c config) string {
 	if c.Layout == layoutSingle {
-		return "Single profile: " + tilde(c.Root) + "/filters, backups"
+		return "Single profile: " + paths.Tilde(c.Root) + "/filters, backups"
 	}
-	return "Multiple profiles: " + tilde(c.Root) + "/<profile>/filters, backups"
+	return "Multiple profiles: " + paths.Tilde(c.Root) + "/<profile>/filters, backups"
 }
 
 // sameSetup reports whether two configs keep things in the same place.
@@ -31,7 +33,7 @@ func initCommand(c config) string {
 	if c.Layout == layoutSingle {
 		flag = "--default-in"
 	}
-	return prog() + " init " + flag + " " + shellQuote(tilde(c.Root))
+	return prog() + " init " + flag + " " + paths.ShellQuote(paths.Tilde(c.Root))
 }
 
 // afterChange says what init didn't do: it moved nothing. It names the old
@@ -42,7 +44,7 @@ func afterChange(old, nw config) {
 	}
 	fmt.Println()
 	fmt.Println("Nothing was moved. Your filters and backups from before are still in:")
-	fmt.Println("  " + tilde(old.Root))
+	fmt.Println("  " + paths.Tilde(old.Root))
 	fmt.Println("Move or copy them into the new place if you want to keep using them.")
 	fmt.Println()
 	fmt.Println("To go back to the old place, run:")
@@ -77,7 +79,7 @@ func askInit(old config, title string) (nw config, ok bool) {
 		switch step {
 		case 0:
 			rows := []ui.Row{
-				{Text: "App folder         " + dim(tilde(app))},
+				{Text: "App folder         " + dim(paths.Tilde(app))},
 				{Text: "Custom folder"},
 				{},
 				{Text: "Cancel"},
@@ -99,7 +101,7 @@ func askInit(old config, title string) (nw config, ok bool) {
 		case 1:
 			prompt := "Custom folder: "
 			if cwd, err := os.Getwd(); err == nil {
-				prompt = "Custom folder (from " + tilde(cwd) + "): "
+				prompt = "Custom folder (from " + paths.Tilde(cwd) + "): "
 			}
 			// The block is printed, the prompt goes under it, and both are
 			// erased when it ends.
@@ -120,13 +122,13 @@ func askInit(old config, title string) (nw config, ok bool) {
 			if typedPath == "" {
 				typedPath, shown = ".", "." // Enter alone: the current folder
 			}
-			root, err := absPath(typedPath)
+			root, err := paths.Abs(typedPath)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				continue
 			}
 			if fi, err := os.Stat(root); err == nil && !fi.IsDir() {
-				fmt.Fprintf(os.Stderr, "error: %s is a file, not a folder\n", tilde(root))
+				fmt.Fprintf(os.Stderr, "error: %s is a file, not a folder\n", paths.Tilde(root))
 				continue
 			}
 			nw.Root = root
@@ -134,8 +136,8 @@ func askInit(old config, title string) (nw config, ok bool) {
 			step = 2
 		case 2:
 			rows := []ui.Row{
-				{Text: "Multiple profiles  " + dim(tilde(nw.Root)+"/<profile>/filters, backups")},
-				{Text: "Single profile     " + dim(tilde(nw.Root)+"/filters, backups")},
+				{Text: "Multiple profiles  " + dim(paths.Tilde(nw.Root)+"/<profile>/filters, backups")},
+				{Text: "Single profile     " + dim(paths.Tilde(nw.Root)+"/filters, backups")},
 				{},
 				{Text: "Back"},
 			}
@@ -178,7 +180,7 @@ func applyInit(old, nw config) int {
 	}
 	fmt.Println(describe(nw))
 	if file, err := configFile(); err == nil {
-		fmt.Println(dim("Remembered in " + tilde(file)))
+		fmt.Println(dim("Remembered in " + paths.Tilde(file)))
 	}
 	afterChange(old, nw)
 	return 0
@@ -257,7 +259,7 @@ func runInit(args []string) int {
 		if *defaultIn != "" {
 			dir, layout = *defaultIn, layoutSingle
 		}
-		root, err := absPath(dir)
+		root, err := paths.Abs(dir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1

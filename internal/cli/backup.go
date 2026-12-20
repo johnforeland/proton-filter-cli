@@ -11,6 +11,8 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // Every sync, copy and delete first backs up each side it changes:
@@ -105,19 +107,19 @@ func writeBackup(dir string, kept int, scripts map[string]string, ev event) erro
 // backupNote tells, on a confirmation screen, that a backup is made first
 // and where.
 func backupNote(side, dir string) []string {
-	return []string{dim("Backup of " + side + " first: " + tilde(dir))}
+	return []string{dim("Backup of " + side + " first: " + paths.Tilde(dir))}
 }
 
 // backupLine is the same notice in one line, for output and dry runs.
 func backupLine(side, dir string) string {
-	return dim("Backup of " + side + " first: " + tilde(dir))
+	return dim("Backup of " + side + " first: " + paths.Tilde(dir))
 }
 
 // backedUp reports, after the change, where each side's backup is.
 func backedUp(dirs map[string]string) {
 	for _, side := range []string{sideLocal, sideProton} {
 		if dir := dirs[side]; dir != "" {
-			fmt.Println(dim("Backed up " + side + ": " + tilde(dir)))
+			fmt.Println(dim("Backed up " + side + ": " + paths.Tilde(dir)))
 		}
 	}
 }

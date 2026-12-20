@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // ---- check ----
@@ -28,7 +30,7 @@ func runCheck(args []string) int {
 		return 1
 	}
 	if len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: no .sieve files in %s\n", tilde(dir))
+		fmt.Fprintf(os.Stderr, "error: no .sieve files in %s\n", paths.Tilde(dir))
 		return 1
 	}
 	if !checkScripts(dir, local) {

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
@@ -422,7 +424,7 @@ func TestCopy_BacksUpTheChangedSide(t *testing.T) {
 	if ev.Event != "copy" || ev.Side != "local" || ev.From != "proton" || len(ev.Changes) != 1 || ev.Changes[0].Action != "create" {
 		t.Errorf("event = %+v", ev)
 	}
-	if !strings.Contains(out, "Backed up local: "+tilde(backup)) {
+	if !strings.Contains(out, "Backed up local: "+paths.Tilde(backup)) {
 		t.Errorf("no backup notice in:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(app, "default", "backups", "proton")); err == nil {

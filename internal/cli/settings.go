@@ -12,6 +12,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // settings are kept in one JSON file per profile, next to its filters and
@@ -197,10 +199,10 @@ func runSettings(args []string) int {
 	}
 
 	for {
-		header := []string{heading("Settings for profile " + profile), dim(tilde(file)), ""}
+		header := []string{heading("Settings for profile " + profile), dim(paths.Tilde(file)), ""}
 		rows := []ui.Row{
-			{Text: fmt.Sprintf("filters-path    %s", tilde(s.FiltersDir))},
-			{Text: fmt.Sprintf("backup-path     %s", tilde(s.BackupDir))},
+			{Text: fmt.Sprintf("filters-path    %s", paths.Tilde(s.FiltersDir))},
+			{Text: fmt.Sprintf("backup-path     %s", paths.Tilde(s.BackupDir))},
 			{Text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
 			{},
 			{Text: "Back"},
@@ -229,11 +231,11 @@ func runSettings(args []string) int {
 func printSettings(profile string, s settings, file string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintf(w, "profile\t%s\n", profile)
-	fmt.Fprintf(w, "filters-path\t%s\n", tilde(s.FiltersDir))
-	fmt.Fprintf(w, "backup-path\t%s\n", tilde(s.BackupDir))
+	fmt.Fprintf(w, "filters-path\t%s\n", paths.Tilde(s.FiltersDir))
+	fmt.Fprintf(w, "backup-path\t%s\n", paths.Tilde(s.BackupDir))
 	fmt.Fprintf(w, "backups-kept\t%d\n", s.BackupsKept)
 	_ = w.Flush()
-	fmt.Println(dim("\nSaved in " + tilde(file) + ". Change one with 'settings <name> <value>'."))
+	fmt.Println(dim("\nSaved in " + paths.Tilde(file) + ". Change one with 'settings <name> <value>'."))
 }
 
 // resolveDir is the folder of .sieve files: the --filters-dir flag if given,

@@ -13,6 +13,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+
+	"github.com/johnforeland/proton-filter-cli/internal/paths"
 )
 
 // ---- shared ----
@@ -300,7 +302,7 @@ func copyToLocal(b both, dir string, names []string) int {
 		}
 		done++
 	}
-	fmt.Printf("Copied %s to %s.\n", rules(done), tilde(dir))
+	fmt.Printf("Copied %s to %s.\n", rules(done), paths.Tilde(dir))
 	return exit
 }
 
