@@ -279,10 +279,8 @@ func TestLive_DryRunNeverWrites(t *testing.T) {
 					}
 				}
 
+				// The command always deletes; a dry run must still write nothing.
 				args := []string{"--dry-run", "--filters-dir", l.writeDir(sc.local)}
-				if sc.delete {
-					args = append(args, "--delete")
-				}
 				if sc.want == nil {
 					// The offline check would stop it before Proton sees it.
 					args = append(args, "--skip-lint")
@@ -358,17 +356,17 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	expect("unmanaged", apply("unmanaged", map[string]string{}, syncer.Options{}), syncer.ActionUnmanaged)
 	onServer("unmanaged", script("two"))
 
-	// --delete removes a filter that has no local file, through the command.
-	// This is a rename on a free plan: the delete must free the only slot
-	// before the create.
+	// The sync command removes a filter that has no local file. This is a
+	// rename on a free plan: the delete must free the only slot before the
+	// create.
 	other := l.prefix + "other"
-	if exit := runSync([]string{"--delete", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
-		t.Fatalf("sync --delete exited %d", exit)
+	if exit := runSync([]string{"--yes", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
+		t.Fatalf("sync --yes exited %d", exit)
 	}
 	if l.find(name) != nil {
-		t.Fatal("--delete: the filter with no local file is still on the server")
+		t.Fatal("sync: the filter with no local file is still on the server")
 	}
 	if l.find(other) == nil {
-		t.Fatal("--delete: the local filter was not created")
+		t.Fatal("sync: the local filter was not created")
 	}
 }

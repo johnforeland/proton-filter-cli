@@ -28,12 +28,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "filter"} {
+		for _, name := range []string{"login", "lint", "list", "fetch", "update", "sync"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  sync:", "  list:"} {
+		for _, gone := range []string{"  check:", "  filter:", "  current:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -44,10 +44,14 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 func TestHelp_PerCommand(t *testing.T) {
 	setup(t, &fakeAPI{})
 	want := map[string][]string{
-		"login":          {"--password", "PROTON_USERNAME"},
-		"filter current": {"PROTON_ACCESS_TOKEN"},
-		"filter lint":    {"--filters-dir <dir>"},
-		"filter sync":    {"--dry-run", "--delete", "--filters-dir <dir>", "--skip-lint", "--yes", "PROTON_ACCESS_TOKEN"},
+		"login":        {"--password", "PROTON_USERNAME"},
+		"lint":         {"--filters-dir <dir>"},
+		"list":         {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
+		"fetch":        {"--all", "--dry-run", "--yes", "--filters-dir <dir>"},
+		"update":       {"--dry-run", "--skip-lint", "--yes", "AVAILABLE COMMANDS", "  local:"},
+		"update local": {"--dry-run", "--yes", "--filters-dir <dir>"},
+		"sync":         {"--dry-run", "--skip-lint", "--yes", "--filters-dir <dir>", "AVAILABLE COMMANDS", "  local:"},
+		"sync local":   {"--dry-run", "--yes", "--filters-dir <dir>"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -57,7 +61,7 @@ func TestHelp_PerCommand(t *testing.T) {
 				t.Errorf("%v: exit = %d, want 0", args, exit)
 			}
 			out := buf.String()
-			for _, s := range append(wants, "USAGE", path+" [flags]", "INHERITED FLAGS", "--profile <name>", "--credentials-file <file>") {
+			for _, s := range append(wants, "USAGE", path+" ", "[flags]", "INHERITED FLAGS", "--profile <name>", "--credentials-file <file>") {
 				if !strings.Contains(out, s) {
 					t.Errorf("%v: %q is missing from\n%s", args, s, out)
 				}
@@ -72,17 +76,12 @@ func TestHelp_PerCommand(t *testing.T) {
 	}
 }
 
-func TestHelp_Group(t *testing.T) {
+func TestDispatch_OldFilterCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
-	for _, args := range [][]string{{"filter"}, {"filter", "--help"}, {"filter", "-h"}, {"help", "filter"}} {
-		buf := captureHelp(t)
-		if exit := dispatch(args); exit != 0 {
-			t.Errorf("%v: exit = %d, want 0", args, exit)
-		}
-		for _, s := range []string{"filter <command> [flags]", "  lint:", "  current:", "  sync:"} {
-			if !strings.Contains(buf.String(), s) {
-				t.Errorf("%v: %q is missing from\n%s", args, s, buf)
-			}
+	captureHelp(t)
+	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}} {
+		if exit := dispatch(args); exit != 1 {
+			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
 	}
 }
@@ -90,7 +89,7 @@ func TestHelp_Group(t *testing.T) {
 func TestDispatch_Unknown(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"filter", "sync", "--nope"}, {"filter", "bogus"}, {"check"}, {"sync"}, {"list"}} {
+	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "--nope"}, {"sync", "--delete"}, {"update", "bogus"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -104,6 +103,9 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 	var walk func(items []menuItem)
 	walk = func(items []menuItem) {
 		for _, m := range items {
+			if m.gap() {
+				continue
+			}
 			if m.sub != nil {
 				if m.args != nil {
 					t.Errorf("menu entry %q has both a submenu and a command", m.label)
@@ -126,19 +128,15 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 	for _, m := range menu {
 		top = append(top, m.label)
 	}
-	if want := []string{"login", "filter"}; !slices.Equal(top, want) {
-		t.Errorf("main menu = %v, want %v", top, want)
+	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "update", "update local", "", "sync", "sync local"}
+	if !slices.Equal(top, want) {
+		t.Errorf("main menu = %q, want %q", top, want)
 	}
-	var subs [][]string
+	// A label is the command it runs, apart from login's and dry-run's.
 	for _, m := range menu {
-		var labels []string
-		for _, s := range m.sub {
-			labels = append(labels, s.label)
+		if m.args != nil && m.label != "dry-run" && strings.Join(m.args, " ") != m.label {
+			t.Errorf("menu entry %q runs %v", m.label, m.args)
 		}
-		subs = append(subs, labels)
-	}
-	if want := [][]string{{"qr", "password"}, {"lint", "current", "dry-run", "sync"}}; !slices.EqualFunc(subs, want, slices.Equal[[]string]) {
-		t.Errorf("submenus = %v, want %v", subs, want)
 	}
 }
 
@@ -173,11 +171,15 @@ func TestMenuChoice(t *testing.T) {
 	}{
 		{[]string{"login", "qr"}, []string{"login"}},
 		{[]string{"login", "password"}, []string{"login", "--password"}},
-		{[]string{"filter", "lint"}, []string{"filter", "lint"}},
-		{[]string{"filter", "current"}, []string{"filter", "current"}},
-		{[]string{"filter", "dry-run"}, []string{"filter", "sync", "--dry-run"}},
-		{[]string{"filter", "sync"}, []string{"filter", "sync"}},
-		{[]string{"filter", "back", "login", "qr"}, []string{"login"}},
+		{[]string{"lint"}, []string{"lint"}},
+		{[]string{"list"}, []string{"list"}},
+		{[]string{"dry-run"}, []string{"sync", "--dry-run"}},
+		{[]string{"fetch"}, []string{"fetch"}},
+		{[]string{"update  "}, []string{"update"}},
+		{[]string{"update local"}, []string{"update", "local"}},
+		{[]string{"sync  "}, []string{"sync"}},
+		{[]string{"sync local"}, []string{"sync", "local"}},
+		{[]string{"login", "back", "list"}, []string{"list"}},
 	} {
 		answer(t, tt.picks...)
 		got, ok := menuChoice(menu, "What do you want to run?")
@@ -213,7 +215,7 @@ func TestSync_AsksFirst(t *testing.T) {
 	if m := f.mutations(); len(m) != 0 {
 		t.Errorf("stop: changed %v", m)
 	}
-	if len(*titles) != 1 || !strings.Contains((*titles)[0], "1 new, 0 changed, 0 removed (1 on Proton with no local file is kept)") {
+	if len(*titles) != 1 || !strings.Contains((*titles)[0], "1 new, 0 changed, 1 deleted") {
 		t.Errorf("question = %q", *titles)
 	}
 
@@ -222,8 +224,8 @@ func TestSync_AsksFirst(t *testing.T) {
 	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
 		t.Errorf("start: exit = %d", exit)
 	}
-	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
-		t.Errorf("start: mutations = %v, want one POST", m)
+	if m := f.mutations(); !slices.Equal(m, []string{"DELETE", "POST"}) {
+		t.Errorf("start: mutations = %v, want DELETE then POST", m)
 	}
 
 	f = syncAtTerminal(t)
@@ -231,7 +233,7 @@ func TestSync_AsksFirst(t *testing.T) {
 	if exit := runSync([]string{"--filters-dir", dir, "--yes"}); exit != 0 {
 		t.Errorf("--yes: exit = %d", exit)
 	}
-	if len(*titles) != 0 || len(f.mutations()) != 1 {
+	if len(*titles) != 0 || len(f.mutations()) != 2 {
 		t.Errorf("--yes: asked %q, mutations %v", *titles, f.mutations())
 	}
 

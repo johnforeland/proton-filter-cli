@@ -31,7 +31,7 @@ PROTON_TEST_PASSWORD=...
 
 The `pre-push` hook then refreshes that account's session in the `test` profile and sets the `PROTON_TEST_UID` and `PROTON_TEST_ACCESS_TOKEN` repository secrets with `gh`. Run it by hand with `make test-session`. Without `.env`, the hook skips this.
 
-`make login`, `make sync`, `make sync-dry-run` and `make current` run the CLI with `--profile test` on `./examples`.
+`make login`, `make list`, `make sync-dry-run` and `make sync` run the CLI with `--profile test` on `./examples`.
 
 ## Branches and pull requests
 
@@ -49,7 +49,8 @@ Keep pull request descriptions short: a few bullets under **Features**, **Bugs**
 
 ## Ground rules
 
-- `filter sync` never deletes without `--delete`.
+- Commands that change filters or files show the changes and ask first; outside a terminal they need `--yes`.
+- Menu entries are commands you can type, and run exactly as typed.
 - Lint locally before logging in, and with Proton before changing anything.
 - Refresh tokens are single-use: save the new one before any other request.
 - Never print passwords or tokens.

@@ -87,6 +87,10 @@ func setup(t *testing.T, f *fakeAPI) {
 	mux.HandleFunc("PUT /mail/v4/filters/check", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Code":1000,"Issues":[]}`))
 	})
+	mux.HandleFunc("PUT /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.calls = append(f.calls, r.Method)
+		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1"}}`))
+	})
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
 		_, _ = w.Write([]byte(`{"Code":1000}`))
@@ -302,10 +306,10 @@ func TestRunSync(t *testing.T) {
 		wantMutations []string
 		wantRefreshes int
 	}{
-		{name: "keeps server-only filters", files: []string{"new"}, wantMutations: []string{"POST"}, wantRefreshes: 1},
-		{name: "--delete removes them first", files: []string{"new"}, args: []string{"--delete"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
-		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--delete", "--dry-run"}, wantRefreshes: 1},
-		{name: "--delete on an empty folder uses no token", args: []string{"--delete"}, wantExit: 1},
+		{name: "no terminal and no --yes changes nothing", files: []string{"new"}, wantExit: 1, wantRefreshes: 1},
+		{name: "--yes deletes first, then creates", files: []string{"new"}, args: []string{"--yes"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
+		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--dry-run"}, wantRefreshes: 1},
+		{name: "an empty folder uses no token", args: []string{"--yes"}, wantExit: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

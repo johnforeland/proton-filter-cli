@@ -476,3 +476,35 @@ func TestSync_StableOrder(t *testing.T) {
 		t.Errorf("order = %q, want %q", got, "abcyz")
 	}
 }
+
+func TestSync_UpdateOnly(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{
+		{ID: "1", Name: "both", Sieve: "keep;"},
+		{ID: "2", Name: "remote", Sieve: "keep;"},
+	}}
+	local := map[string]string{"both": "stop;", "local": "stop;"}
+	result, err := Sync(local, mc, Options{UpdateOnly: true, Delete: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mc.createdNames) != 0 || len(mc.deletedIDs) != 0 || fmt.Sprint(mc.updatedIDs) != "[1]" {
+		t.Errorf("created %v, deleted %v, updated %v; want only filter 1 updated", mc.createdNames, mc.deletedIDs, mc.updatedIDs)
+	}
+	got := map[string]Action{}
+	for _, c := range result.Changes {
+		got[c.Name] = c.Action
+	}
+	want := map[string]Action{"both": ActionUpdate, "local": ActionLocalOnly, "remote": ActionUnmanaged}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("changes = %v, want %v", got, want)
+	}
+	for _, c := range result.Changes {
+		if c.Name == "both" && (c.Local != "stop;" || c.Remote != "keep;") {
+			t.Errorf("update carries local %q, remote %q", c.Local, c.Remote)
+		}
+	}
+	// With no local files, update-only deletes nothing, so it isn't refused.
+	if _, err := Sync(map[string]string{}, mc, Options{UpdateOnly: true, Delete: true, DryRun: true}); err != nil {
+		t.Errorf("empty local, update only: %v", err)
+	}
+}

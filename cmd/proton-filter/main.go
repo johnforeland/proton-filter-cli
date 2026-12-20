@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/term"
@@ -18,7 +17,6 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 )
 
 // apiBase is a variable only so tests can point it at a local server.
@@ -199,126 +197,10 @@ func promptTOTP() (string, error) {
 	return bufio.NewReader(os.Stdin).ReadString('\n')
 }
 
-// ---- sync ----
-
-func runSync(args []string) int {
-	fs, common := newFlagSet("filter sync")
-	dryRun := fs.Bool("dry-run", false, "Show planned changes without applying them")
-	del := fs.Bool("delete", false, "Delete filters on Proton Mail that have no local file")
-	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
-	skipCheck := fs.Bool("skip-lint", false, "Skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
-	yes := fs.Bool("yes", false, "Apply the changes without asking first")
-	if exit, ok := common.parse(fs, args); !ok {
-		return exit
-	}
-
-	// Validate local preconditions before authenticating — token refresh is
-	// irreversible, so we must not consume a refresh token for a command
-	// that will fail due to a local issue (e.g. missing filters directory).
-	local, err := sieve.LoadDir(*filtersDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: loading filters from %q: %v\n", *filtersDir, err)
-		return 1
-	}
-
-	if *del && len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: %v in %q\n", syncer.ErrNothingToKeep, *filtersDir)
-		return 1
-	}
-
-	// Check offline first, then Proton checks again before anything changes.
-	if !*skipCheck && !checkScripts(*filtersDir, local) {
-		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
-		return 1
-	}
-
-	client, ok := buildClient(common)
-	if !ok {
-		return 1
-	}
-
-	opts := syncer.Options{DryRun: *dryRun, Delete: *del}
-
-	// At a terminal, show what will change and ask first, unless --yes.
-	if !*dryRun && !*yes && interactive() {
-		spin("Comparing with Proton Mail…")
-		plan, err := syncer.Sync(local, client, syncer.Options{DryRun: true, Delete: *del})
-		stopSpinner()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
-			return 1
-		}
-		if len(plan.Errors) > 0 {
-			printChanges(plan, true)
-			return reportErrors(plan)
-		}
-		if !confirmSync(plan) {
-			fmt.Fprintln(os.Stderr, "Stopped. Nothing was changed.")
-			return 0
-		}
-	}
-
-	if *dryRun {
-		fmt.Fprintln(os.Stderr, "Dry run — no changes will be applied.")
-		fmt.Fprintln(os.Stderr, "")
-		spin("Comparing with Proton Mail…")
-	} else {
-		spin("Syncing…")
-	}
-	result, err := syncer.Sync(local, client, opts)
-	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
-		return 1
-	}
-
-	printChanges(result, *dryRun)
-	return reportErrors(result)
-}
-
-// confirmSync shows how many filters a sync would create, update and delete,
-// and asks whether to go on. "View details" lists them and asks again.
-func confirmSync(plan *syncer.Result) bool {
-	counts := map[syncer.Action]int{}
-	for _, c := range plan.Changes {
-		counts[c.Action]++
-	}
-	if counts[syncer.ActionCreate]+counts[syncer.ActionUpdate]+counts[syncer.ActionDelete] == 0 {
-		printChanges(plan, true)
-		return false
-	}
-	summary := fmt.Sprintf("%d new, %d changed, %d removed", counts[syncer.ActionCreate], counts[syncer.ActionUpdate], counts[syncer.ActionDelete])
-	if n := counts[syncer.ActionUnmanaged]; n > 0 {
-		summary += fmt.Sprintf(" (%d on Proton with no local file %s kept)", n, plural(n, "is", "are"))
-	}
-	for {
-		i, ok := choose("Sync: "+summary+". Go ahead?", []string{"Start sync", "View details", "Stop"})
-		switch {
-		case !ok || i == 2:
-			return false
-		case i == 0:
-			return true
-		}
-		printChanges(plan, true)
-		fmt.Fprintln(os.Stderr)
-	}
-}
-
-func reportErrors(result *syncer.Result) int {
-	if len(result.Errors) > 0 {
-		fmt.Fprintln(os.Stderr, "\nErrors encountered during sync:")
-		for _, e := range result.Errors {
-			fmt.Fprintf(os.Stderr, "  - %v\n", e)
-		}
-		return 1
-	}
-	return 0
-}
-
 // ---- check ----
 
 func runCheck(args []string) int {
-	fs, common := newFlagSet("filter lint")
+	fs, common := newFlagSet("lint")
 	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -374,45 +256,6 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-// ---- list ----
-
-func runList(args []string) int {
-	fs, common := newFlagSet("filter current")
-	if exit, ok := common.parse(fs, args); !ok {
-		return exit
-	}
-	client, ok := buildClient(common)
-	if !ok {
-		return 1
-	}
-
-	spin("Loading filters…")
-	filters, err := client.ListFilters()
-	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: listing filters: %v\n", err)
-		return 1
-	}
-
-	if len(filters) == 0 {
-		fmt.Println("No filters found.")
-		return 0
-	}
-
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tID\tSTATUS\tSIEVE VERSION")
-	fmt.Fprintln(w, "----\t--\t------\t-------------")
-	for _, f := range filters {
-		status := "enabled"
-		if f.Status != 1 {
-			status = "disabled"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\tv%d\n", f.Name, f.ID, status, f.Version)
-	}
-	_ = w.Flush()
-	return 0
 }
 
 // ---- helpers ----
@@ -484,43 +327,3 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 // errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,
 // which has no refresh token to renew it.
 var errAccessTokenExpired = errors.New("PROTON_ACCESS_TOKEN was rejected (expired or revoked); get a new one")
-
-func printChanges(result *syncer.Result, dryRun bool) {
-	if len(result.Changes) == 0 {
-		fmt.Println("Everything is up to date.")
-		return
-	}
-
-	prefix := ""
-	if dryRun {
-		prefix = "[dry-run] "
-	}
-
-	counts := map[syncer.Action]int{}
-	failed := 0
-	for _, c := range result.Changes {
-		if c.Err != nil {
-			failed++
-			fmt.Printf("FAILED  %s  %s\n", c.Action, c.Name)
-			continue
-		}
-		counts[c.Action]++
-		switch c.Action {
-		case syncer.ActionSkip:
-			// Skips are noisy; omit them from normal output.
-		case syncer.ActionUnmanaged:
-			fmt.Printf("%skeep    %s (no local file; use --delete to remove it)\n", prefix, c.Name)
-		default:
-			fmt.Printf("%s%s  %s\n", prefix, c.Action, c.Name)
-		}
-	}
-
-	fmt.Printf("\n%d create, %d update, %d delete, %d unchanged, %d unmanaged, %d failed\n",
-		counts[syncer.ActionCreate],
-		counts[syncer.ActionUpdate],
-		counts[syncer.ActionDelete],
-		counts[syncer.ActionSkip],
-		counts[syncer.ActionUnmanaged],
-		failed,
-	)
-}

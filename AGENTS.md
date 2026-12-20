@@ -2,16 +2,16 @@
 
 Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton Mail. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, branches and releases.
 
-**Agents use only a Proton test account, never a personal one.** Run every `proton-filter` and `proton-filter-dev` command with `--profile test`, `filter lint` included. Never run one with no `--profile` or with another profile, and never reach Proton another way (a credentials file, `PROTON_ACCESS_TOKEN`, raw API requests) except for the test account. Don't run `login` unless asked.
+**Agents use only a Proton test account, never a personal one.** Run every `proton-filter` and `proton-filter-dev` command with `--profile test`, `lint` included. Never run one with no `--profile` or with another profile, and never reach Proton another way (a credentials file, `PROTON_ACCESS_TOKEN`, raw API requests) except for the test account. Don't run `login` unless asked.
 
 ## Commands
 
 - `make build`, `make test`, `go vet ./...`, `go vet -tags live ./...`, `gofmt -l .`
-- `proton-filter-dev filter lint --profile test --filters-dir <dir>` checks `.sieve` files offline.
+- `proton-filter-dev lint --profile test --filters-dir <dir>` checks `.sieve` files offline.
 - `make install-dev` installs this checkout as `proton-filter-dev`.
 - Tests are offline (`httptest`, go-keyring's `MockInit`). `cmd/proton-filter/live_test.go` (tag `live`) runs in CI against the test account and deletes every filter there; dry-run tests must keep the write guard and the before/after snapshot.
 - `make test-session` (also run by the pre-push hook) refreshes the `test` profile and sets CI secrets. Don't run it unless asked; never read or print `.env`. Keep it in the pre-push hook.
-- `filter sync --dry-run` also rotates the token.
+- Every command that reaches Proton rotates the token, `--dry-run` included. Never run `update`, `sync`, `fetch`, `update local` or `sync local` without `--dry-run` unless asked.
 
 ## Layout
 
@@ -21,7 +21,9 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 
 ## Rules
 
-- `filter sync` deletes nothing unless `--delete` is passed, and never when there are no local files. Deletes run before creates.
+- Every menu entry is a command line that runs exactly as typed, and its label is that command (`update local` runs `update local`). Add a command and its menu entry together.
+- `sync` makes Proton match the local files, deletions included, but never when there are no local files; `sync local` never runs when Proton has no filters. Deletes run before creates.
+- Commands that change filters or files show the changes and ask first; outside a terminal they change nothing without `--yes`. New local files are written without asking.
 - Lint every script offline before logging in, and with Proton before changing anything. Keep `ProtonExtensions` matching Proton exactly.
 - Refresh tokens are single-use: save the rotated token before any other request, and stop if saving fails.
 - A profile is chosen only by `--profile` (default `default`), never by an environment variable. Never fall back from one profile, file or token to another.
