@@ -13,7 +13,7 @@ On every sync the tool:
    - File exists in both with different content → **update**
    - File exists in both with identical content → **skip** (no API call)
 
-Before logging in, it checks every script offline (see [Check filters offline](#4-check-filters-offline)). Before changing anything, it asks Proton to check every new or changed script too, and stops if one is invalid. Disabled filters stay disabled when their script changes.
+Before logging in, it checks every script offline (see [Lint filters offline](#4-lint-filters-offline)). Before changing anything, it asks Proton to check every new or changed script too, and stops if one is invalid. Disabled filters stay disabled when their script changes.
 
 > Renaming a file creates a new filter. The old one stays until you sync with `--delete`.
 
@@ -44,10 +44,20 @@ make build
 
 ## CLI usage
 
+Run `proton-filter-cli` with no arguments to pick a command from a menu: **login** (qr, password) and **filter** (lint, current, dry-run, sync). Use the arrow keys and Enter; Esc goes back. Each entry is a command you could type, and it's printed before it runs. When it finishes, you're back at the menu. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> <subcommand> --help` shows a command's flags.
+
 ### 1. Login (one-time setup)
 
 ```bash
 proton-filter-cli login
+```
+
+`login` shows a QR code. Scan it with Proton Mail on your phone (Settings, then **Sign in on another device**). The CLI waits up to 9 minutes for the approval, then saves a session of its own, which appears in your account's session list like any other sign-in. No password, 2FA code or CAPTCHA is asked for here. The phone also sends your mailbox key password, sealed to a one-time key in the code; this tool doesn't need it and never opens it.
+
+Without a signed-in device, sign in with a password instead:
+
+```bash
+proton-filter-cli login --password
 ```
 
 You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. If Proton asks for a CAPTCHA, `login` prints a link: solve it in the browser, then press Enter. Security keys are not supported.
@@ -58,27 +68,29 @@ The session (an account ID and a refresh token, never your password) is saved in
 
 ```bash
 # Preview changes (no mutations):
-proton-filter-cli sync --dry-run --filters-dir ./filters
+proton-filter-cli filter sync --dry-run --filters-dir ./filters
 
-# Apply changes:
-proton-filter-cli sync --filters-dir ./filters
+# Apply changes (in a terminal, asks first):
+proton-filter-cli filter sync --filters-dir ./filters
 
 # Also delete server filters that have no local file:
-proton-filter-cli sync --delete --filters-dir ./filters
+proton-filter-cli filter sync --delete --filters-dir ./filters
 ```
+
+In a terminal, `filter sync` first works out what would change and shows it as a count (new, changed and removed filters). Then choose **Start sync**, **View details** to see each filter, or **Stop**. `--yes` skips the question; outside a terminal, as in scripts, it never asks.
 
 `--delete` also removes filters you made in Proton Mail itself. It refuses to run if the folder has no `.sieve` files. Deletes are applied first, so a rename works even on Proton's free plan, which allows one active filter.
 
-### 3. List server-side filters
+### 3. Show the filters on Proton Mail
 
 ```bash
-proton-filter-cli list
+proton-filter-cli filter current
 ```
 
-### 4. Check filters offline
+### 4. Lint filters offline
 
 ```bash
-proton-filter-cli check --filters-dir ./filters
+proton-filter-cli filter lint --filters-dir ./filters
 ```
 
 ```
@@ -86,21 +98,21 @@ filters/bills.sieve:3:3: missing require "fileinto"
 filters/spam.sieve:1:9: extension "envelope" is not supported by Proton Mail
 ```
 
-`check` needs no login and sends nothing over the network. For each file it:
+`filter lint` needs no login and sends nothing over the network. For each file it:
 
 1. Parses it, and reports errors as `file:line:col`.
 2. Allows only the extensions Proton Mail supports, and rejects any other `require`, including ones that are standard Sieve but not supported by Proton, such as `envelope`, `body`, `copy` or `reject`.
 3. Loads it in [go-sieve](https://github.com/foxcpp/go-sieve)'s interpreter, which catches unknown commands, wrong arguments and missing `require`s. Scripts that use `spamtest` skip this step, since go-sieve doesn't support it, and get a note saying so.
 
-It exits non-zero if any file fails. `sync`, dry runs included, runs the same check before it logs in, so a broken script never uses up a token. go-sieve accepts some invalid scripts, so Proton's own check still runs before anything changes. If the offline check ever rejects a script that Proton accepts, `sync --skip-local-check` skips it.
+It exits non-zero if any file fails. `filter sync`, dry runs included, runs the same lint before it logs in, so a broken script never uses up a token. go-sieve accepts some invalid scripts, so Proton's own check still runs before anything changes. If lint ever rejects a script that Proton accepts, `filter sync --skip-lint` skips it.
 
 ### Profiles
 
-Every command takes `--profile <name>`, `check` included, though it doesn't use it. Without it, the profile is `default`. Each profile is its own keyring entry, so a second account, such as one for testing, can never be mixed up with your real one:
+Every command takes `--profile <name>`, `filter lint` included, though it doesn't use it. Without it, the profile is `default`. Each profile is its own keyring entry, so a second account, such as one for testing, can never be mixed up with your real one:
 
 ```bash
 proton-filter-cli login --profile test
-proton-filter-cli sync --profile test --dry-run --filters-dir ./filters
+proton-filter-cli filter sync --profile test --dry-run --filters-dir ./filters
 ```
 
 A profile is chosen only by the flag, never by an environment variable, so a missing variable can't switch accounts. Because every command accepts it, a hook can require `--profile test` for anything an agent runs.
@@ -111,16 +123,16 @@ Where there is no keyring, or when you want one, keep sessions in a JSON file in
 
 ### What the keyring protects against
 
-On macOS, the keyring library writes items with `/usr/bin/security`, so any process running as you can read them with `security find-generic-password -w`. The keyring keeps the token out of files on disk, in backups and in repositories. It does not protect it from programs you run, including coding agents. Keep agents away from your real account with their own controls, such as Claude Code deny rules for `login`, `sync` and the `security` command.
+On macOS, the keyring library writes items with `/usr/bin/security`, so any process running as you can read them with `security find-generic-password -w`. The keyring keeps the token out of files on disk, in backups and in repositories. It does not protect it from programs you run, including coding agents. Keep agents away from your real account with their own controls, such as Claude Code deny rules for `login`, `filter sync` and the `security` command.
 
 ## Environment variables
 
 | Variable | Used by | Description |
 |---|---|---|
-| `PROTON_USERNAME` | `login` | Proton account username (prompted if unset) |
-| `PROTON_PASSWORD` | `login` | Proton account password (prompted if unset) |
+| `PROTON_USERNAME` | `login --password` | Proton account username (prompted if unset) |
+| `PROTON_PASSWORD` | `login --password` | Proton account password (prompted if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Keep sessions in this file instead of the keyring |
-| `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `sync`, `list` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
+| `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `filter sync`, `filter current` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
 
 > The CLI never prints credentials.
 
@@ -195,7 +207,7 @@ func main() {
 
 ## Sieve support
 
-Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, and `spamtest`. `check` and `sync` reject any other `require`.
+Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, and `spamtest`. `filter lint` and `filter sync` reject any other `require`.
 
 See [examples/example.sieve](examples/example.sieve) for a sample filter.
 

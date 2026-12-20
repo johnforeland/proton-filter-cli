@@ -39,12 +39,12 @@ login: build
 
 ## Sync FILTERS_DIR to the test account.
 sync: build
-	./$(BINARY) sync --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+	./$(BINARY) filter sync --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
 
 ## Preview changes without applying them.
 sync-dry-run: build
-	./$(BINARY) sync --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
+	./$(BINARY) filter sync --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
 
 ## List all filters currently on the server.
 list: build
-	./$(BINARY) list --profile $(PROFILE)
+	./$(BINARY) filter current --profile $(PROFILE)

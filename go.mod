@@ -5,6 +5,7 @@ go 1.26.3
 require (
 	github.com/ProtonMail/go-srp v0.0.7
 	github.com/foxcpp/go-sieve v0.0.0-20260523221512-9ae51b269e52
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/term v0.49.0
 )

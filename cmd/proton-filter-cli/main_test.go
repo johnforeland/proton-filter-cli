@@ -13,6 +13,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
@@ -376,10 +377,61 @@ func TestSync_ChecksBeforeLoggingIn(t *testing.T) {
 		t.Errorf("calls = %v, want none", f.calls)
 	}
 
-	if exit := runSync([]string{"--dry-run", "--skip-local-check", "--filters-dir", dir}); exit != 0 {
-		t.Errorf("--skip-local-check: exit = %d, want 0", exit)
+	if exit := runSync([]string{"--dry-run", "--skip-lint", "--filters-dir", dir}); exit != 0 {
+		t.Errorf("--skip-lint: exit = %d, want 0", exit)
 	}
 	if len(f.refreshes()) != 1 {
-		t.Errorf("--skip-local-check: refreshes = %v, want one", f.refreshes())
+		t.Errorf("--skip-lint: refreshes = %v, want one", f.refreshes())
+	}
+}
+
+func TestLogin_QR(t *testing.T) {
+	f := &fakeAPI{}
+	setup(t, f)
+	t.Setenv("PROTON_USERNAME", "must-not-be-used")
+	old := loginWithQR
+	t.Cleanup(func() { loginWithQR = old })
+	var shown string
+	loginWithQR = func(base string, show auth.ShowCodeFunc) (*auth.Credentials, error) {
+		if err := show("0:CODE:a2V5:web-mail"); err != nil {
+			return nil, err
+		}
+		shown = "0:CODE:a2V5:web-mail"
+		return &auth.Credentials{UID: "qr-uid", AccessToken: "a", RefreshToken: "qr-refresh"}, nil
+	}
+
+	if exit := runLogin([]string{"--profile", "test"}); exit != 0 {
+		t.Fatalf("exit = %d, want 0", exit)
+	}
+	if shown == "" {
+		t.Error("the code wasn't shown")
+	}
+	got, err := credentials.Keyring{}.Load("test")
+	if err != nil || got == nil || got.UID != "qr-uid" || got.RefreshToken != "qr-refresh" {
+		t.Errorf("test profile = %+v, %v; want the QR session", got, err)
+	}
+	if def, _ := (credentials.Keyring{}).Load("default"); def != nil {
+		t.Errorf("default profile = %+v, want untouched", def)
+	}
+
+	loginWithQR = func(string, auth.ShowCodeFunc) (*auth.Credentials, error) {
+		return nil, auth.ErrQRCodeExpired
+	}
+	if exit := runLogin([]string{"--profile", "other"}); exit != 1 {
+		t.Errorf("expired: exit = %d, want 1", exit)
+	}
+	if got, _ := (credentials.Keyring{}).Load("other"); got != nil {
+		t.Errorf("expired: saved %+v", got)
+	}
+}
+
+func TestHalfBlocks(t *testing.T) {
+	got := halfBlocks([][]bool{{true, true, false, false}, {true, false, true, false}, {true, false, false, false}})
+	want := []string{"█▀▄ ", "▀   "}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if err := showQR("0:CODE:a2V5:web-mail"); err != nil {
+		t.Error(err)
 	}
 }

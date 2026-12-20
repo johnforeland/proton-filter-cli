@@ -285,7 +285,7 @@ func TestLive_DryRunNeverWrites(t *testing.T) {
 				}
 				if sc.want == nil {
 					// The offline check would stop it before Proton sees it.
-					args = append(args, "--skip-local-check")
+					args = append(args, "--skip-lint")
 				}
 				wantExit := 0
 				if sc.want == nil {
