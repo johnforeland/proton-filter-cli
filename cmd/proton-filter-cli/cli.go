@@ -15,8 +15,8 @@ import (
 	"golang.org/x/term"
 )
 
-// command is one subcommand. The help, the menu and dispatch all come from
-// the commands table, so they can't drift apart.
+// command is one command, or a group of them. The help, the menu and
+// dispatch all come from the commands table, so they can't drift apart.
 type command struct {
 	name     string
 	short    string   // one line, for the command list
@@ -24,6 +24,8 @@ type command struct {
 	env      []envVar // environment variables it reads
 	examples []string // arguments after the program name
 	run      func(args []string) int
+	sub      []command // a group's commands; a group has no run
+	path     string    // the full name, such as "filter sync"; set by init
 }
 
 type envVar struct{ name, usage string }
@@ -39,10 +41,10 @@ var menu = []menuItem{
 		{label: "login password", args: []string{"login", "--password"}, short: "Type your username, password and 2FA code"},
 	}},
 	{label: "list", args: []string{"list"}},
-	{label: "check", args: []string{"check"}},
-	{label: "sync", sub: []menuItem{
-		{label: "sync dry-run", args: []string{"sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
-		{label: "sync start", args: []string{"sync"}, short: "Show the changes, then ask before applying them"},
+	{label: "filter", sub: []menuItem{
+		{label: "filter lint", args: []string{"filter", "lint"}},
+		{label: "filter sync dry-run", args: []string{"filter", "sync", "--dry-run"}, short: "Show what sync would change, without changing anything"},
+		{label: "filter sync start", args: []string{"filter", "sync"}, short: "Show the changes, then ask before applying them"},
 	}},
 }
 
@@ -58,7 +60,7 @@ func (m menuItem) description() string {
 		return m.short
 	}
 	if len(m.args) > 0 {
-		return lookup(m.args[0]).short
+		return commandFor(m.args).short
 	}
 	return lookup(m.label).short
 }
@@ -84,20 +86,6 @@ func init() {
 			run:      runLogin,
 		},
 		{
-			name:  "sync",
-			short: "Sync local filters to Proton Mail",
-			long: "Creates and updates filters on Proton Mail to match the .sieve files in\n" +
-				"--filters-dir; each file name is a filter name. Every script is checked\n" +
-				"offline, then by Proton, before anything changes. Filters with no local\n" +
-				"file are kept unless --delete is given.\n\n" +
-				"In a terminal, sync first shows how many filters it would create, change\n" +
-				"and remove, and asks before applying them; --yes skips the question.\n\n" +
-				"Each rotated session token is saved before anything else happens.",
-			env:      accessTokenEnv,
-			examples: []string{"sync --dry-run", "sync", "sync --yes", "sync --delete --dry-run"},
-			run:      runSync,
-		},
-		{
 			name:     "list",
 			short:    "List the filters on Proton Mail",
 			long:     "Prints every filter on the account, with its status and priority.",
@@ -106,15 +94,45 @@ func init() {
 			run:      runList,
 		},
 		{
-			name:  "check",
-			short: "Check filters offline, without signing in",
-			long: "Checks every .sieve file without signing in or using the network: syntax,\n" +
-				"Proton's extensions, and go-sieve's interpreter. Errors are printed as\n" +
-				"file:line:col. Accepts --profile like every command, but doesn't use it.",
-			examples: []string{"check", "check --filters-dir ./filters"},
-			run:      runCheck,
+			name:     "filter",
+			short:    "Lint and sync local filters",
+			long:     "Work with the .sieve files in --filters-dir; each file name is a filter name.",
+			examples: []string{"filter lint", "filter sync --dry-run", "filter sync"},
+			sub: []command{
+				{
+					name:  "lint",
+					short: "Check filters offline, without signing in",
+					long: "Checks every .sieve file without signing in or using the network: syntax,\n" +
+						"Proton's extensions, and go-sieve's interpreter. Errors are printed as\n" +
+						"file:line:col. Accepts --profile like every command, but doesn't use it.",
+					examples: []string{"filter lint", "filter lint --filters-dir ./filters"},
+					run:      runCheck,
+				},
+				{
+					name:  "sync",
+					short: "Sync local filters to Proton Mail",
+					long: "Creates and updates filters on Proton Mail to match the .sieve files in\n" +
+						"--filters-dir. Every script is linted offline, then checked by Proton,\n" +
+						"before anything changes. Filters with no local file are kept unless\n" +
+						"--delete is given.\n\n" +
+						"In a terminal, sync first shows how many filters it would create, change\n" +
+						"and remove, and asks before applying them; --yes skips the question.\n\n" +
+						"Each rotated session token is saved before anything else happens.",
+					env:      accessTokenEnv,
+					examples: []string{"filter sync --dry-run", "filter sync", "filter sync --yes", "filter sync --delete --dry-run"},
+					run:      runSync,
+				},
+			},
 		},
 	}
+	var setPaths func(cs []command, prefix string)
+	setPaths = func(cs []command, prefix string) {
+		for i := range cs {
+			cs[i].path = strings.TrimSpace(prefix + " " + cs[i].name)
+			setPaths(cs[i].sub, cs[i].path)
+		}
+	}
+	setPaths(commands, "")
 }
 
 // helpOut is where help goes; a variable so tests can read it.
@@ -122,10 +140,36 @@ var helpOut io.Writer = os.Stdout
 
 func prog() string { return filepath.Base(os.Args[0]) }
 
-func lookup(name string) *command {
-	for i := range commands {
-		if commands[i].name == name {
-			return &commands[i]
+// lookup finds a command by its full name, such as "filter sync".
+func lookup(path string) *command {
+	cs := commands
+	var found *command
+	for _, name := range strings.Fields(path) {
+		found = nil
+		for i := range cs {
+			if cs[i].name == name {
+				found = &cs[i]
+			}
+		}
+		if found == nil {
+			return nil
+		}
+		cs = found.sub
+	}
+	return found
+}
+
+// commandFor finds the command a command line runs, ignoring its flags.
+func commandFor(args []string) *command {
+	var words []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			words = append(words, a)
+		}
+	}
+	for n := len(words); n > 0; n-- {
+		if c := lookup(strings.Join(words[:n], " ")); c != nil {
+			return c
 		}
 	}
 	return nil
@@ -145,36 +189,77 @@ func dispatch(args []string) int {
 		return 0
 	case "help":
 		if len(args) > 1 {
-			return dispatch([]string{args[1], "--help"})
+			return dispatch(append(append([]string{}, args[1:]...), "--help"))
 		}
 		printHelp(helpOut)
 		return 0
 	}
-	if c := lookup(args[0]); c != nil {
-		return c.run(args[1:])
+	return run(commands, "", args)
+}
+
+// run runs the command args name from cs; group is the group's full name,
+// or "" at the top.
+func run(cs []command, group string, args []string) int {
+	for i := range cs {
+		c := &cs[i]
+		if c.name != args[0] {
+			continue
+		}
+		if c.sub == nil {
+			return c.run(args[1:])
+		}
+		if len(args) == 1 || args[1] == "-h" || args[1] == "--help" {
+			printGroupHelp(helpOut, c)
+			return 0
+		}
+		return run(c.sub, c.path, args[1:])
 	}
-	fmt.Fprintf(os.Stderr, "unknown command %q for %q\n\nRun '%s --help' for a list of commands.\n", args[0], prog(), prog())
+	where := strings.TrimSpace(prog() + " " + group)
+	fmt.Fprintf(os.Stderr, "unknown command %q for %q\n\nRun '%s --help' for a list of commands.\n", args[0], where, where)
 	return 1
 }
 
 func printHelp(w io.Writer) {
 	p := prog()
 	fmt.Fprintf(w, "Sync local Sieve files to Proton Mail filters.\n\n")
-	fmt.Fprintf(w, "USAGE\n  %s <command> [flags]\n\n", p)
+	fmt.Fprintf(w, "USAGE\n  %s <command> <subcommand> [flags]\n\n", p)
 	fmt.Fprintf(w, "COMMANDS\n")
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, c := range commands {
-		fmt.Fprintf(tw, "  %s:\t%s\n", c.name, c.short)
-	}
-	tw.Flush()
+	printCommands(w, commands)
 	fmt.Fprintf(w, "\nFLAGS\n  -h, --help  Show help for command\n\n")
 	fmt.Fprintf(w, "EXAMPLES\n")
-	for _, e := range []string{"login", "sync --dry-run", "sync"} {
+	for _, e := range []string{"login", "filter lint", "filter sync --dry-run", "filter sync"} {
 		fmt.Fprintf(w, "  $ %s %s\n", p, e)
 	}
 	fmt.Fprintf(w, "\nLEARN MORE\n")
-	fmt.Fprintf(w, "  Use `%s <command> --help` for more information about a command.\n", p)
+	fmt.Fprintf(w, "  Use `%s <command> <subcommand> --help` for more information about a command.\n", p)
 	fmt.Fprintf(w, "  Run `%s` with no arguments to pick a command from a menu.\n", p)
+}
+
+func printCommands(w io.Writer, cs []command) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, c := range cs {
+		fmt.Fprintf(tw, "  %s:\t%s\n", c.name, c.short)
+	}
+	tw.Flush()
+}
+
+func printGroupHelp(w io.Writer, c *command) {
+	p := prog()
+	fmt.Fprintf(w, "%s.\n\n", c.short)
+	if c.long != "" {
+		fmt.Fprintf(w, "%s\n\n", c.long)
+	}
+	fmt.Fprintf(w, "USAGE\n  %s %s <command> [flags]\n\n", p, c.path)
+	fmt.Fprintf(w, "AVAILABLE COMMANDS\n")
+	printCommands(w, c.sub)
+	fmt.Fprintf(w, "\nINHERITED FLAGS\n  -h, --help  Show help for command\n")
+	if len(c.examples) > 0 {
+		fmt.Fprintf(w, "\nEXAMPLES\n")
+		for _, e := range c.examples {
+			fmt.Fprintf(w, "  $ %s %s\n", p, e)
+		}
+	}
+	fmt.Fprintf(w, "\nLEARN MORE\n  Use `%s %s <command> --help` for more information about a command.\n", p, c.path)
 }
 
 // inherited are the flags every command has.
@@ -186,7 +271,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	if c.long != "" {
 		fmt.Fprintf(w, "%s\n\n", c.long)
 	}
-	fmt.Fprintf(w, "USAGE\n  %s %s [flags]\n", p, c.name)
+	fmt.Fprintf(w, "USAGE\n  %s %s [flags]\n", p, c.path)
 
 	var own, common []*flag.Flag
 	fs.VisitAll(func(f *flag.Flag) {
@@ -217,7 +302,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 			fmt.Fprintf(w, "  $ %s %s\n", p, e)
 		}
 	}
-	fmt.Fprintf(w, "\nLEARN MORE\n  Use `%s <command> --help` for more information about a command.\n", p)
+	fmt.Fprintf(w, "\nLEARN MORE\n  Use `%s <command> <subcommand> --help` for more information about a command.\n", p)
 }
 
 func printFlags(w io.Writer, flags []*flag.Flag, withHelp bool) {

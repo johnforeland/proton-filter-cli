@@ -189,11 +189,11 @@ func promptTOTP() (string, error) {
 // ---- sync ----
 
 func runSync(args []string) int {
-	fs, common := newFlagSet("sync")
+	fs, common := newFlagSet("filter sync")
 	dryRun := fs.Bool("dry-run", false, "Show planned changes without applying them")
 	del := fs.Bool("delete", false, "Delete filters on Proton Mail that have no local file")
 	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
-	skipCheck := fs.Bool("skip-local-check", false, "Skip the offline check, if it rejects a script Proton accepts; Proton still checks every script")
+	skipCheck := fs.Bool("skip-lint", false, "Skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
 	yes := fs.Bool("yes", false, "Apply the changes without asking first")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -215,7 +215,7 @@ func runSync(args []string) int {
 
 	// Check offline first, then Proton checks again before anything changes.
 	if !*skipCheck && !checkScripts(*filtersDir, local) {
-		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that this check rejects, pass --skip-local-check.")
+		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
 		return 1
 	}
 
@@ -305,7 +305,7 @@ func reportErrors(result *syncer.Result) int {
 // ---- check ----
 
 func runCheck(args []string) int {
-	fs, common := newFlagSet("check")
+	fs, common := newFlagSet("filter lint")
 	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -338,7 +338,7 @@ func checkScripts(dir string, local map[string]string) bool {
 			ok = false
 		}
 		if len(result.Partial) > 0 {
-			fmt.Fprintf(os.Stderr, "%s: note: uses %s, which this check can't run; only syntax and extensions were checked\n",
+			fmt.Fprintf(os.Stderr, "%s: note: uses %s, which lint can't run; only syntax and extensions were checked\n",
 				file, strings.Join(result.Partial, ", "))
 		}
 	}

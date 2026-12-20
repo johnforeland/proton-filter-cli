@@ -377,11 +377,11 @@ func TestSync_ChecksBeforeLoggingIn(t *testing.T) {
 		t.Errorf("calls = %v, want none", f.calls)
 	}
 
-	if exit := runSync([]string{"--dry-run", "--skip-local-check", "--filters-dir", dir}); exit != 0 {
-		t.Errorf("--skip-local-check: exit = %d, want 0", exit)
+	if exit := runSync([]string{"--dry-run", "--skip-lint", "--filters-dir", dir}); exit != 0 {
+		t.Errorf("--skip-lint: exit = %d, want 0", exit)
 	}
 	if len(f.refreshes()) != 1 {
-		t.Errorf("--skip-local-check: refreshes = %v, want one", f.refreshes())
+		t.Errorf("--skip-lint: refreshes = %v, want one", f.refreshes())
 	}
 }
 
