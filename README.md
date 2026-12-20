@@ -9,11 +9,15 @@ Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.r
 
 ```console
 $ proton-filter sync cloud
-? Sync to cloud: 1 new, 1 changed, 1 deleted. Go ahead?
-> Start sync
-  Start without deletion
+Sync local → cloud
+
+[x] Create 5 rules
+[x] Update 2 rules
+[ ] Delete 2 rules that only exist in cloud
+
+> Go to confirmation
   View details
-  Stop
+  Cancel
 ```
 
 ## Features
@@ -73,10 +77,9 @@ proton-filter <command> [subcommand] [flags]
 | `lint` | Check local filters offline |
 | `list` | Compare the filters on Proton Mail with local ones |
 | `fetch` | Copy chosen filters from Proton Mail to local files |
-| `update cloud` | Update filters on Proton Mail from local files |
-| `update local` | Update local files from Proton Mail |
-| `sync cloud` | Make Proton Mail match the local files exactly |
-| `sync local` | Make the local files match Proton Mail exactly |
+| `sync cloud` | Make Proton Mail match the local files |
+| `sync local` | Make the local files match Proton Mail |
+| `settings` | Show or change where backups go and how many are kept |
 
 Each file's name, without `.sieve`, is the filter's name in Proton Mail. Every command reads `./filters` unless you pass `--filters-dir <dir>`. `proton-filter <command> --help` shows every flag.
 
@@ -100,43 +103,77 @@ It asks for your username, password and, if you use one, a code from your authen
 
 ```console
 $ proton-filter list
-NAME          STATUS     LOCAL            DIFF
-Newsletters   enabled    differs          +2 -1
-Receipts      enabled    same
-Spam          disabled   only on Proton   +0 -6
-Travel        -          only local       +4 -0
+┌─────────────┬──────────┬────────────────┬───────┐
+│ Name        │ Status   │ Local          │ Diff  │
+├─────────────┼──────────┼────────────────┼───────┤
+│ Newsletters │ enabled  │ differs        │ +2 -1 │
+├─────────────┼──────────┼────────────────┼───────┤
+│ Receipts    │ enabled  │ same           │       │
+├─────────────┼──────────┼────────────────┼───────┤
+│ Spam        │ disabled │ only on Proton │ +0 -6 │
+├─────────────┼──────────┼────────────────┼───────┤
+│ Travel      │ -        │ only local     │ +4 -0 │
+└─────────────┴──────────┴────────────────┴───────┘
 ```
 
 `+` counts lines only in the local file, `-` lines only on Proton Mail. `--diff` also prints those lines.
 
-### Changing Proton Mail
-
-| | `update cloud` | `sync cloud` |
-|---|---|---|
-| Filter in both places, different | updated | updated |
-| Only a local file | left alone | created |
-| Only on Proton Mail | left alone | **deleted** (kept with `--no-delete`) |
-
-Both show what will change and ask first: **Start sync**, **Start without deletion** (when something would be deleted), **View details** or **Stop**. `--dry-run` only shows the changes. `--no-confirm` goes ahead without asking, and outside a terminal nothing changes without it:
+### Sync
 
 ```bash
-proton-filter sync cloud --no-delete --no-confirm   # create and update, never delete, don't ask
+proton-filter sync cloud   # make Proton Mail match the local files
+proton-filter sync local   # make the local files match Proton Mail
 ```
 
-- `sync cloud` also deletes filters made in Proton Mail itself, and refuses to run on a folder with no `.sieve` files.
-- Renaming a file is a new filter to `update cloud`, and a rename to `sync cloud`.
-- Disabled filters stay disabled when their script changes.
+A sync compares both sides, then lets you choose what to do:
 
-### Changing local files
+```console
+Sync local → cloud
 
-| | `fetch` | `update local` | `sync local` |
-|---|---|---|---|
-| Which filters | the ones you pick | all | all |
-| Filter in both places, different | overwritten | overwritten | overwritten |
-| Only on Proton Mail | written | left alone | written |
-| Only a local file | left alone | left alone | **deleted** (kept with `--no-delete`) |
+[x] Create 5 rules
+[x] Update 2 rules
+[x] Delete 2 rules that only exist in cloud
 
-`fetch` with no names shows a list to pick from; filters whose local file differs are red. Name filters (`fetch Spam Travel`) or pass `--all` to skip the list. New files are written without asking; anything that would overwrite or delete a file is shown first and asked once. `--no-confirm` and `--dry-run` work as above.
+  Go to confirmation
+  View details
+  Cancel
+```
+
+A kind of change with nothing to do can't be ticked. **View details** shows the rules in a table, with the number of lines that differ for each update. **Go to confirmation** sums it up and asks once more before anything changes.
+
+Before a sync changes anything, it saves a backup of the side being changed: `<backup-path>/<profile>/<cloud|local>/<date-time>`. See [Settings](#settings).
+
+From a script, or to skip the questions, untick kinds of change with flags and pass `--no-confirm`. Outside a terminal, nothing changes without it.
+
+```bash
+proton-filter sync cloud --dry-run                          # only show what would change
+proton-filter sync cloud --no-delete --no-confirm           # create and update, never delete
+proton-filter sync cloud --no-create --no-delete --no-confirm   # only update rules in both places
+```
+
+- `sync cloud` checks every script, offline and with Proton, before changing anything, and refuses to run on a folder with no `.sieve` files.
+- It also deletes rules made in Proton Mail itself, unless you untick **Delete**. Use `fetch` first to keep them as files.
+- `sync local` refuses to run when Proton Mail has no rules.
+- Disabled rules stay disabled when their script changes.
+
+### Fetch
+
+`fetch` copies chosen rules from Proton Mail into files. With no names it shows a list to pick from; rules whose local file differs are red. Name them (`fetch Spam Travel`) or pass `--all` to skip the list. New files are written without asking; overwriting a file is shown first and asked once.
+
+### Settings
+
+```bash
+proton-filter settings                       # show them, or choose one to change in a terminal
+proton-filter settings backups-kept 20
+proton-filter settings backup-path ~/proton-backups
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `backup-path` | the app's data folder, `backups` | Where backups are saved before each sync |
+| `backups-kept` | `10` | How many to keep per profile and side; `0` turns backups off |
+
+Settings are saved in `settings.json` in the app's data folder: `~/Library/Application Support/proton-filter` on macOS, `~/.config/proton-filter` on Linux.
 
 ### Lint
 
@@ -148,7 +185,7 @@ filters/spam.sieve:1:9: extension "envelope" is not supported by Proton Mail
 
 `lint` needs no login and uses no network. It reports parse errors as `file:line:col`, rejects extensions Proton doesn't support, and runs each script through [go-sieve](https://github.com/foxcpp/go-sieve) to catch unknown commands and missing `require`s. It exits non-zero if any file fails.
 
-`update cloud` and `sync cloud` run the same lint first, then ask Proton to check every new or changed script before changing anything. If lint rejects a script that Proton accepts, `--skip-lint` skips the local check.
+`sync cloud` runs the same lint first, then ask Proton to check every new or changed script before changing anything. If lint rejects a script that Proton accepts, `--skip-lint` skips the local check.
 
 ### Profiles
 

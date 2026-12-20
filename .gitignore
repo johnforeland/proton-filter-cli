@@ -15,3 +15,6 @@ Thumbs.db
 
 # Local/scratch sieve files
 *.local.sieve
+
+# Editor settings (tasks live in the workspace file)
+.vscode/

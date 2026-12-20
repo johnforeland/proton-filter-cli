@@ -49,11 +49,10 @@ var menu = []menuItem{
 	{},
 	{label: "fetch", args: []string{"fetch"}},
 	{},
-	{label: "Update cloud", args: []string{"update", "cloud"}},
-	{label: "Update local", args: []string{"update", "local"}},
-	{},
 	{label: "Sync to cloud", args: []string{"sync", "cloud"}},
 	{label: "Sync to local", args: []string{"sync", "local"}},
+	{},
+	{label: "settings", args: []string{"settings"}},
 }
 
 type menuItem struct {
@@ -125,65 +124,48 @@ func init() {
 			run:      runFetch,
 		},
 		{
-			name:     "update",
-			short:    "Update filters that exist both locally and on Proton Mail",
-			long:     "Copies changes one way for filters that exist in both places. Nothing is\ncreated or deleted.",
-			examples: []string{"update cloud", "update cloud --dry-run", "update local"},
-			sub: []command{
-				{
-					name:  "cloud",
-					short: "Update filters on Proton Mail from local files",
-					long: "Updates each filter that exists both on Proton Mail and in --filters-dir to\n" +
-						"match the local file. Every script is linted offline, then checked by\n" +
-						"Proton, before anything changes.\n\n" +
-						"Shows the changes and asks first; --no-confirm doesn't ask.",
-					env:      accessTokenEnv,
-					examples: []string{"update cloud", "update cloud --dry-run"},
-					run:      runUpdate,
-				},
-				{
-					name:  "local",
-					short: "Update local files from Proton Mail",
-					long: "Overwrites each local file that differs from its filter on Proton Mail.\n" +
-						"Shows the files and asks first; --no-confirm doesn't ask.",
-					env:      accessTokenEnv,
-					examples: []string{"update local", "update local --dry-run"},
-					run:      runUpdateLocal,
-				},
-			},
-		},
-		{
 			name:     "sync",
-			short:    "Make one side match the other exactly",
-			long:     "Creates, updates and deletes until one side matches the other.",
-			examples: []string{"sync cloud --dry-run", "sync cloud", "sync cloud --no-delete --no-confirm", "sync local"},
+			short:    "Make one side match the other",
+			long:     "Creates, updates and deletes rules until one side matches the other.",
+			examples: []string{"sync cloud", "sync cloud --dry-run", "sync cloud --no-delete --no-confirm", "sync local"},
 			sub: []command{
 				{
 					name:  "cloud",
 					short: "Make Proton Mail match the local files",
-					long: "Creates, updates and deletes filters on Proton Mail until they match the\n" +
-						".sieve files in --filters-dir exactly. Filters made in Proton Mail itself\n" +
-						"are deleted too, unless --no-delete is given. Every script is linted\n" +
-						"offline, then checked by Proton, before anything changes. Refuses to run\n" +
-						"on a folder with no .sieve files.\n\n" +
-						"Shows what it would create, change and delete, and asks first; you can\n" +
-						"also go ahead without the deletions. --no-confirm doesn't ask.",
+					long: "Compares the .sieve files in --filters-dir with Proton Mail, then lets you\n" +
+						"tick what to do: create rules that only exist locally, update rules that\n" +
+						"differ, and delete rules that only exist in the cloud. Every script is\n" +
+						"linted offline and checked by Proton first. A backup of the cloud rules is\n" +
+						"saved before anything changes (see 'settings').\n\n" +
+						"--no-create, --no-update and --no-delete untick a kind of change;\n" +
+						"--no-confirm skips the questions and makes the changes the flags allow.",
 					env:      accessTokenEnv,
-					examples: []string{"sync cloud --dry-run", "sync cloud", "sync cloud --no-delete", "sync cloud --no-delete --no-confirm"},
+					examples: []string{"sync cloud", "sync cloud --dry-run", "sync cloud --no-delete --no-confirm", "sync cloud --no-create --no-delete --no-confirm"},
 					run:      runSync,
 				},
 				{
 					name:  "local",
 					short: "Make the local files match Proton Mail",
-					long: "Writes every filter on Proton Mail to --filters-dir and deletes .sieve\n" +
-						"files that have no filter there, unless --no-delete is given. Refuses to\n" +
-						"run when Proton Mail has no filters. Shows the changes and asks first;\n" +
-						"--no-confirm doesn't ask.",
+					long: "Compares Proton Mail with the .sieve files in --filters-dir, then lets you\n" +
+						"tick what to do: create files for rules that only exist in the cloud,\n" +
+						"update files that differ, and delete files that only exist locally. A\n" +
+						"backup of the local files is saved before anything changes (see\n" +
+						"'settings'). Flags work as for 'sync cloud'.",
 					env:      accessTokenEnv,
-					examples: []string{"sync local --dry-run", "sync local", "sync local --no-delete"},
+					examples: []string{"sync local", "sync local --dry-run", "sync local --no-delete --no-confirm"},
 					run:      runSyncLocal,
 				},
 			},
+		},
+		{
+			name:  "settings",
+			short: "Show or change settings",
+			long: "Settings are saved in one file for every profile:\n\n" +
+				"  backup-path    where backups are saved before each sync\n" +
+				"  backups-kept   how many backups to keep per profile and side (0 turns them off)\n\n" +
+				"With no arguments in a terminal, choose a setting to change.",
+			examples: []string{"settings", "settings backups-kept 20", "settings backup-path ~/proton-backups"},
+			run:      runSettings,
 		},
 	}
 	var setPaths func(cs []command, prefix string)
@@ -344,8 +326,11 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 		fmt.Fprintf(w, "%s\n\n", c.long)
 	}
 	usage := "[flags]"
-	if c.path == "fetch" {
+	switch c.path {
+	case "fetch":
 		usage = "[name...] [flags]"
+	case "settings":
+		usage = "[<name> <value>] [flags]"
 	}
 	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.path, usage)
 	if len(c.sub) > 0 {
@@ -466,12 +451,20 @@ func runMenu() int {
 			return 0
 		}
 		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
+		skipPause = false
 		dispatch(args)
+		if skipPause {
+			continue
+		}
 		fmt.Fprintln(os.Stderr)
 		waitForKey()
 		fmt.Fprintln(os.Stderr)
 	}
 }
+
+// skipPause is set by a command that the person cancelled, so the menu
+// comes straight back without "Press any key".
+var skipPause bool
 
 // waitForKey keeps a command's output on screen until the person presses a
 // key, so the menu doesn't push it away. A variable so tests can skip it.
@@ -554,9 +547,9 @@ func pick(in io.Reader, out io.Writer, title string, items []string) (int, bool)
 	}
 	draw := func(first bool) {
 		if !first {
-			fmt.Fprintf(out, "\x1b[%dA", len(items)+1)
+			fmt.Fprintf(out, "\x1b[%dA", len(items)+2)
 		}
-		fmt.Fprintf(out, "\r\x1b[J\x1b[1m? %s\x1b[0m  \x1b[2m(↑/↓ to move, enter to choose, esc to go back)\x1b[0m\r\n", title)
+		fmt.Fprintf(out, "\r\x1b[J\r\n\x1b[1m? %s\x1b[0m  \x1b[2m(↑/↓ to move, enter to choose, esc to go back)\x1b[0m\r\n", title)
 		for i, item := range items {
 			if item == "" {
 				fmt.Fprint(out, "\r\n")
@@ -569,7 +562,7 @@ func pick(in io.Reader, out io.Writer, title string, items []string) (int, bool)
 			}
 		}
 	}
-	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+1) }
+	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+2) }
 
 	fmt.Fprint(out, "\x1b[?25l")
 	defer fmt.Fprint(out, "\x1b[?25h")
@@ -616,9 +609,9 @@ func pickMany(in io.Reader, out io.Writer, title string, items []string) ([]int,
 	ticked := make([]bool, len(items))
 	draw := func(first bool) {
 		if !first {
-			fmt.Fprintf(out, "\x1b[%dA", len(items)+1)
+			fmt.Fprintf(out, "\x1b[%dA", len(items)+2)
 		}
-		fmt.Fprintf(out, "\r\x1b[J\x1b[1m? %s\x1b[0m  \x1b[2m(space to tick, a for all, enter to go on, esc to stop)\x1b[0m\r\n", title)
+		fmt.Fprintf(out, "\r\x1b[J\r\n\x1b[1m? %s\x1b[0m  \x1b[2m(space to tick, a for all, enter to go on, esc to stop)\x1b[0m\r\n", title)
 		for i, item := range items {
 			box := "[ ]"
 			if ticked[i] {
@@ -631,7 +624,7 @@ func pickMany(in io.Reader, out io.Writer, title string, items []string) ([]int,
 			}
 		}
 	}
-	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+1) }
+	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+2) }
 
 	fmt.Fprint(out, "\x1b[?25l")
 	defer fmt.Fprint(out, "\x1b[?25h")

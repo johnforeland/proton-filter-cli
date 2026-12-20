@@ -22,8 +22,11 @@ const (
 	// alone because Options.Delete is off.
 	ActionUnmanaged Action = "unmanaged"
 	// ActionLocalOnly marks a local filter that isn't on the server and was
-	// not created, because Options.UpdateOnly is on.
+	// not created, because Options.UpdateOnly or NoCreate is on.
 	ActionLocalOnly Action = "local-only"
+	// ActionHeld marks a filter whose script differs but was not updated,
+	// because Options.NoUpdate is on.
+	ActionHeld Action = "held"
 )
 
 // ErrNothingToKeep is returned when deleting is on but there are no local
@@ -39,6 +42,10 @@ type Options struct {
 	// UpdateOnly changes only filters that exist on both sides: nothing is
 	// created, and nothing is deleted even with Delete.
 	UpdateOnly bool
+	// NoCreate leaves local filters that aren't on the server uncreated.
+	NoCreate bool
+	// NoUpdate leaves filters whose script differs as they are.
+	NoUpdate bool
 }
 
 // Change records a single filter operation, planned or applied.
@@ -142,7 +149,11 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 			changes = append(changes, Change{Action: ActionSkip, Name: name, ID: f.ID})
 			continue
 		}
-		if !exists && opts.UpdateOnly {
+		if exists && opts.NoUpdate {
+			changes = append(changes, Change{Action: ActionHeld, Name: name, ID: f.ID, Remote: f.Sieve, Local: local[name]})
+			continue
+		}
+		if !exists && (opts.UpdateOnly || opts.NoCreate) {
 			changes = append(changes, Change{Action: ActionLocalOnly, Name: name, Local: local[name]})
 			continue
 		}

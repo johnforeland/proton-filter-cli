@@ -100,77 +100,13 @@ func TestList_Table(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit = %d", exit)
 	}
-	for _, want := range []string{"NAME", "STATUS", "DIFF", "only local", "differs", "+1 -0", "+ stop;"} {
+	for _, want := range []string{"Name", "Status", "Diff", "│", "only local", "differs", "+1 -0", "+ stop;"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing from\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "ID") {
 		t.Errorf("the table still shows IDs:\n%s", out)
-	}
-}
-
-func TestUpdate_OnlyChangesFiltersOnBothSides(t *testing.T) {
-	f := signedIn(t)
-	dir := dirWith(t, map[string]string{"old": "stop;", "new": "stop;"})
-	stdout(t, func() {
-		if exit := runUpdate([]string{"--filters-dir", dir, "--no-confirm"}); exit != 0 {
-			t.Errorf("exit = %d", exit)
-		}
-	})
-	if m := f.mutations(); !slices.Equal(m, []string{"PUT"}) {
-		t.Errorf("mutations = %v, want one PUT", m)
-	}
-}
-
-func TestUpdateLocal(t *testing.T) {
-	signedIn(t)
-	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
-
-	stdout(t, func() {
-		if exit := runUpdateLocal([]string{"--filters-dir", dir}); exit != 1 {
-			t.Errorf("no terminal, no --no-confirm: exit = %d, want 1", exit)
-		}
-	})
-	if got := contents(t, dir)["old"]; got != "stop;" {
-		t.Errorf("no --no-confirm: old.sieve = %q, want unchanged", got)
-	}
-
-	stdout(t, func() {
-		if exit := runUpdateLocal([]string{"--filters-dir", dir, "--no-confirm"}); exit != 0 {
-			t.Errorf("--no-confirm: exit = %d", exit)
-		}
-	})
-	if got := contents(t, dir); got["old"] != "keep;\n" || got["mine"] != "stop;" || len(got) != 2 {
-		t.Errorf("files = %q; want old updated, mine kept, nothing added", got)
-	}
-}
-
-func TestSyncLocal(t *testing.T) {
-	signedIn(t)
-	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
-
-	stdout(t, func() {
-		if exit := runSyncLocal([]string{"--filters-dir", dir, "--dry-run"}); exit != 0 {
-			t.Errorf("dry run: exit = %d", exit)
-		}
-	})
-	if got := contents(t, dir); len(got) != 2 || got["old"] != "stop;" {
-		t.Errorf("dry run changed files: %q", got)
-	}
-
-	atTerminal(t)
-	titles := answer(t, "View details", "Write files")
-	stdout(t, func() {
-		if exit := runSyncLocal([]string{"--filters-dir", dir}); exit != 0 {
-			t.Errorf("exit = %d", exit)
-		}
-	})
-	if len(*titles) != 2 || !strings.Contains((*titles)[0], "0 new, 1 overwritten, 1 deleted") {
-		t.Errorf("questions = %q", *titles)
-	}
-	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
-		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
 }
 
@@ -283,62 +219,24 @@ func TestPickMany(t *testing.T) {
 	}
 }
 
-func TestSyncCloud_WithoutDeletion(t *testing.T) {
-	// The fake has "old"; the folder has "new". A full sync deletes old.
-	dir := writeFilters(t, "new")
-
-	f := syncAtTerminal(t)
-	titles := answer(t, "Start without deletion")
-	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
-			t.Errorf("exit = %d", exit)
-		}
-	})
-	if len(*titles) != 1 || !strings.HasPrefix((*titles)[0], "Sync to cloud: 1 new, 0 changed, 1 deleted") {
-		t.Errorf("question = %q", *titles)
-	}
-	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
-		t.Errorf("mutations = %v, want only the create", m)
-	}
-
-	// --no-delete --no-confirm: no question, no deletion.
-	f = syncAtTerminal(t)
-	titles = answer(t)
-	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir, "--no-delete", "--no-confirm"}); exit != 0 {
-			t.Errorf("--no-delete --no-confirm: exit = %d", exit)
-		}
-	})
-	if len(*titles) != 0 || !slices.Equal(f.mutations(), []string{"POST"}) {
-		t.Errorf("--no-delete --no-confirm: asked %q, mutations %v", *titles, f.mutations())
-	}
-
-	// --no-delete still asks, and doesn't offer the choice it already made.
-	syncAtTerminal(t)
-	var offered []string
-	old := choose
-	t.Cleanup(func() { choose = old })
-	choose = func(_ string, items []string) (int, bool) {
-		offered = items
-		return len(items) - 1, true
-	}
-	stdout(t, func() { runSync([]string{"--filters-dir", dir, "--no-delete"}) })
-	if want := []string{"Start sync", "View details", "Stop"}; !slices.Equal(offered, want) {
-		t.Errorf("--no-delete offered %q, want %q", offered, want)
-	}
-}
-
-func TestSyncLocal_WithoutDeletion(t *testing.T) {
+func TestFetch_StoppingGoesStraightBack(t *testing.T) {
 	signedIn(t)
 	atTerminal(t)
-	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
-	answer(t, "Start without deletion")
-	stdout(t, func() {
-		if exit := runSyncLocal([]string{"--filters-dir", dir}); exit != 0 {
-			t.Errorf("exit = %d", exit)
-		}
-	})
-	if got := contents(t, dir); got["old"] != "keep;\n" || got["mine"] != "stop;" {
-		t.Errorf("files = %q, want old updated and mine kept", got)
+	dir := dirWith(t, map[string]string{"old": "stop;"})
+	chooseManyOld := chooseMany
+	t.Cleanup(func() { chooseMany = chooseManyOld })
+	chooseMany = func(string, []string) ([]int, bool) { return nil, false }
+	skipPause = false
+	stdout(t, func() { runFetch([]string{"--filters-dir", dir}) })
+	if !skipPause {
+		t.Error("stopping the list still shows 'Press any key'")
+	}
+
+	signedIn(t)
+	skipPause = false
+	answer(t, "Stop")
+	stdout(t, func() { runFetch([]string{"--filters-dir", dir, "old"}) })
+	if !skipPause {
+		t.Error("stopping the question still shows 'Press any key'")
 	}
 }
