@@ -14,25 +14,29 @@ Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.r
 - Filters are linted offline before anything is sent.
 - Sign in with a QR code; sessions live in your system keyring.
 
-## Install
+## Installation
+
+#### Brew 
 
 ```bash
 brew install johnforeland/tap/proton-filter
 ```
 
-or
+#### sh
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/johnforeland/proton-filter-cli/main/scripts/install.sh | sh
 ```
 
-or
+#### go
 
 ```bash
 go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest
 ```
 
-or use a binary from the [releases page](https://github.com/johnforeland/proton-filter-cli/releases).
+#### Binary
+
+Download and install a binary from [releases page](https://github.com/johnforeland/proton-filter-cli/releases).
 
 ## Quick start
 
