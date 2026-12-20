@@ -88,7 +88,7 @@ jobs:
           go-version: "1.26"
           cache: true
 
-      # cmd/proton-filter-cli/live_test.go: dry runs of every kind send no
+      # cmd/proton-filter/live_test.go: dry runs of every kind send no
       # write and change nothing; then a real create, update and delete.
       # Empties the test account (the free plan allows one active filter).
       - name: Run integration tests
@@ -97,7 +97,7 @@ jobs:
           PROTON_ACCESS_TOKEN: ${{ secrets.PROTON_TEST_ACCESS_TOKEN }}
           PROTON_USERNAME: ${{ secrets.PROTON_TEST_USERNAME }}
           PROTON_PASSWORD: ${{ secrets.PROTON_TEST_PASSWORD }}
-        run: go test -tags live -run Live -count=1 -p 1 -v ./cmd/proton-filter-cli/
+        run: go test -tags live -run Live -count=1 -p 1 -v ./cmd/proton-filter/
 
   release:
     name: Release

@@ -2,7 +2,7 @@
 
 // Live tests against a real Proton account, run by CI's Integration job:
 //
-//	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./cmd/proton-filter-cli/
+//	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./cmd/proton-filter/
 //
 // They use the access token, or log in with PROTON_USERNAME and
 // PROTON_PASSWORD once if it has expired.

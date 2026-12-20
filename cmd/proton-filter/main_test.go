@@ -425,6 +425,19 @@ func TestLogin_QR(t *testing.T) {
 	}
 }
 
+func TestTypedCode(t *testing.T) {
+	for qr, want := range map[string]string{
+		"0:ABCD1234:a2V5:web-mail": "ABCD1234",
+		"0::a2V5:web-mail":         "",
+		"not a code":               "",
+		"0:A:B":                    "",
+	} {
+		if got := typedCode(qr); got != want {
+			t.Errorf("typedCode(%q) = %q, want %q", qr, got, want)
+		}
+	}
+}
+
 func TestHalfBlocks(t *testing.T) {
 	got := halfBlocks([][]bool{{true, true, false, false}, {true, false, true, false}, {true, false, false, false}})
 	want := []string{"█▀▄ ", "▀   "}
