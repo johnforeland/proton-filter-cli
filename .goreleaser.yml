@@ -21,16 +21,19 @@ archives:
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
 
-# Needs the johnforeland/homebrew-tap repo and a token that can write to it
-# in the HOMEBREW_TAP_GITHUB_TOKEN secret; without the token, nothing is
-# published to the tap.
+# Pushes the formula to johnforeland/homebrew-tap over SSH with a deploy key
+# (the HOMEBREW_TAP_DEPLOY_KEY secret, written to a file by auto-release.yml).
+# Without the key, nothing is published to the tap.
 brews:
   - name: proton-filter
     repository:
       owner: johnforeland
       name: homebrew-tap
-      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
-    skip_upload: '{{ if index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+      git:
+        url: git@github.com:johnforeland/homebrew-tap.git
+        private_key: '{{ index .Env "HOMEBREW_TAP_KEY_FILE" }}'
+        ssh_command: 'ssh -i {{ index .Env "HOMEBREW_TAP_KEY_FILE" }} -o StrictHostKeyChecking=accept-new -F /dev/null'
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_KEY_FILE" }}false{{ else }}true{{ end }}'
     homepage: https://github.com/johnforeland/proton-filter-cli
     description: Sync local Sieve files to Proton Mail filters
     license: MIT
