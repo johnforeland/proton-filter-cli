@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
@@ -116,7 +118,7 @@ func TestCopy_Grid(t *testing.T) {
 		t.Fatalf("grids shown = %d, want 3", len(*shown))
 	}
 	// Rows are new, old: the tick on old → Proton survived the diff view.
-	if !(*shown)[2][1][2].on {
+	if !(*shown)[2][1][2].On {
 		t.Error("the tick on old's Proton box was forgotten after viewing the diff")
 	}
 	confirm := plain(strings.Join((*screens)[1].header, "\n"))
@@ -157,8 +159,8 @@ func TestCopy_GridDirectionLimit(t *testing.T) {
 	shown := gridAnswers(t, gridStep{press: "Cancel"})
 	stdout(t, func() { runCopy([]string{"--from", "local", "--filters-dir", dir}) })
 	row := (*shown)[0][0]
-	if row[1].disabled || !row[2].disabled {
-		t.Errorf("--from local: local box disabled = %v, proton box disabled = %v", row[1].disabled, row[2].disabled)
+	if row[1].Disabled || !row[2].Disabled {
+		t.Errorf("--from local: local box disabled = %v, proton box disabled = %v", row[1].Disabled, row[2].Disabled)
 	}
 }
 
@@ -227,10 +229,10 @@ func TestDelete_Grid(t *testing.T) {
 	}
 	// "Both" can only be ticked for a rule that exists on both sides.
 	for _, r := range (*shown)[0] {
-		if r[0].text == "mine" && r[3].kind != cellText {
+		if r[0].Text == "mine" && r[3].Kind != ui.CellText {
 			t.Errorf("Both is offered for a local-only rule: %+v", r[3])
 		}
-		if r[0].text == "old" && !r[3].active() {
+		if r[0].Text == "old" && !r[3].Active() {
 			t.Errorf("Both is not offered for a rule on both sides: %+v", r[3])
 		}
 	}
@@ -269,7 +271,7 @@ func TestList_Interactive(t *testing.T) {
 	}
 	var names []string
 	for _, r := range (*shown)[0] {
-		names = append(names, r[0].text)
+		names = append(names, r[0].Text)
 	}
 	if !slices.Equal(names, []string{"new", "old"}) {
 		t.Errorf("rows = %v", names)
@@ -289,7 +291,7 @@ func TestSyncToProton_DryRunRow(t *testing.T) {
 		t.Errorf("mutations %v, screens %d", f.mutations(), len(*seen))
 	}
 	// The dry run honoured the unticked Delete: the second screen has it off.
-	if (*seen)[1].rows[2].on {
+	if (*seen)[1].rows[2].On {
 		t.Error("the unticked Delete was ticked again after the dry run")
 	}
 }

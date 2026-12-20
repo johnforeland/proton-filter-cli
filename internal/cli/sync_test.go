@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
@@ -24,7 +26,7 @@ type screenStep struct {
 
 type shown struct {
 	header []string
-	rows   []row
+	rows   []ui.Row
 }
 
 func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
@@ -32,18 +34,18 @@ func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
 	var seen []shown
 	old := showScreen
 	t.Cleanup(func() { showScreen = old })
-	showScreen = func(header []string, rows []row) (int, []row, bool) {
-		seen = append(seen, shown{header, append([]row(nil), rows...)})
+	showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
+		seen = append(seen, shown{header, append([]ui.Row(nil), rows...)})
 		if len(steps) == 0 {
 			t.Errorf("unexpected screen %q", plain(strings.Join(header, " / ")))
 			return -1, rows, false
 		}
 		step := steps[0]
 		steps = steps[1:]
-		rows = append([]row(nil), rows...)
+		rows = append([]ui.Row(nil), rows...)
 		find := func(text string) int {
 			for i, r := range rows {
-				if strings.HasPrefix(plain(r.text), text) {
+				if strings.HasPrefix(plain(r.Text), text) {
 					return i
 				}
 			}
@@ -52,11 +54,11 @@ func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
 		}
 		for _, text := range step.toggle {
 			i := find(text)
-			if !rows[i].selectable() {
+			if !rows[i].Selectable() {
 				t.Errorf("row %q can't be ticked", text)
 				continue
 			}
-			rows[i].on = !rows[i].on
+			rows[i].On = !rows[i].On
 		}
 		if step.choose == "" {
 			return -1, rows, false
@@ -99,13 +101,13 @@ func TestSyncToProton_Screens(t *testing.T) {
 	}
 	var texts []string
 	for _, r := range choice.rows {
-		texts = append(texts, plain(r.text))
+		texts = append(texts, plain(r.Text))
 	}
 	want := []string{"Create 1 rule", "Update 0 rules", "Delete 1 rule that only exist in Proton", "", "Go to confirmation", "Verify with a dry-run", "", "View details", "Cancel"}
 	if !slices.Equal(texts, want) {
 		t.Errorf("rows = %q, want %q", texts, want)
 	}
-	if !choice.rows[0].on || !choice.rows[2].on || choice.rows[1].selectable() || choice.rows[1].on {
+	if !choice.rows[0].On || !choice.rows[2].On || choice.rows[1].Selectable() || choice.rows[1].On {
 		t.Errorf("checkboxes = %+v; want create and delete ticked, update disabled", choice.rows[:3])
 	}
 	confirm := plain(strings.Join((*seen)[2].header, "\n"))
@@ -182,8 +184,8 @@ func TestSyncToProton_Flags(t *testing.T) {
 	f = syncAtTerminal(t)
 	seen := screenAnswers(t, screenStep{choose: "Cancel"})
 	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-create"}) })
-	if rows := (*seen)[0].rows; rows[0].on || !rows[2].on {
-		t.Errorf("--no-create: create ticked = %v, delete ticked = %v", rows[0].on, rows[2].on)
+	if rows := (*seen)[0].rows; rows[0].On || !rows[2].On {
+		t.Errorf("--no-create: create ticked = %v, delete ticked = %v", rows[0].On, rows[2].On)
 	}
 
 	f = syncAtTerminal(t)
@@ -215,7 +217,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	if got := plain((*seen)[0].header[0]); got != "Sync Proton → local" {
 		t.Errorf("title = %q", got)
 	}
-	if got := plain((*seen)[0].rows[2].text); got != "Delete 1 rule that only exist locally" {
+	if got := plain((*seen)[0].rows[2].Text); got != "Delete 1 rule that only exist locally" {
 		t.Errorf("delete row = %q", got)
 	}
 	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
@@ -290,23 +292,23 @@ func TestSettings(t *testing.T) {
 }
 
 func TestScreen_Keys(t *testing.T) {
-	rows := []row{
-		{text: "Create", toggle: true, on: true},
-		{text: "Update", toggle: true, disabled: true},
-		{text: "Delete", toggle: true, on: true},
+	rows := []ui.Row{
+		{Text: "Create", Toggle: true, On: true},
+		{Text: "Update", Toggle: true, Disabled: true},
+		{Text: "Delete", Toggle: true, On: true},
 		{},
-		{text: "Go"},
-		{text: "Cancel"},
+		{Text: "Go"},
+		{Text: "Cancel"},
 	}
 	// Down skips the disabled row and the gap; space unticks; enter on an
 	// action chooses it.
 	k := keys{"\x1b[B", " ", "\x1b[B", "\r"}
-	i, after, ok := screen(&k, &bytes.Buffer{}, []string{"title"}, rows)
-	if !ok || i != 4 || after[2].on || !after[0].on || after[1].on {
+	i, after, ok := ui.Screen(&k, &bytes.Buffer{}, []string{"title"}, rows)
+	if !ok || i != 4 || after[2].On || !after[0].On || after[1].On {
 		t.Errorf("got %d, %v, rows %+v", i, ok, after)
 	}
 	k = keys{"\x1b"}
-	if _, _, ok := screen(&k, &bytes.Buffer{}, nil, rows); ok {
+	if _, _, ok := ui.Screen(&k, &bytes.Buffer{}, nil, rows); ok {
 		t.Error("esc chose something")
 	}
 }

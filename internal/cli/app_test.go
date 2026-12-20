@@ -15,6 +15,8 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // fakeAPI accepts one refresh token, rotates it to "rotated", and serves one
@@ -460,7 +462,7 @@ func TestTypedCode(t *testing.T) {
 }
 
 func TestHalfBlocks(t *testing.T) {
-	got := halfBlocks([][]bool{{true, true, false, false}, {true, false, true, false}, {true, false, false, false}})
+	got := ui.HalfBlocks([][]bool{{true, true, false, false}, {true, false, true, false}, {true, false, false, false}})
 	want := []string{"█▀▄ ", "▀   "}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)

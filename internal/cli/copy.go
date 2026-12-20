@@ -11,6 +11,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // ---- shared ----
@@ -25,7 +27,7 @@ func confirmChanges(title string, lines []string, sides []string, dirs map[strin
 		header = append(header, backupNote(side, dirs[side])...)
 	}
 	header = append(header, "")
-	i, _, ok := showScreen(header, []row{{text: start}, {text: "Back"}})
+	i, _, ok := showScreen(header, []ui.Row{{Text: start}, {Text: "Back"}})
 	return ok && i == 0
 }
 
@@ -204,45 +206,45 @@ func namedCopy(b both, src, dst string, wanted []string, all bool) (copyPlan, bo
 // false if the person cancelled. only limits it to one direction.
 func pickCopy(b both, only string) (copyPlan, bool) {
 	names := b.names()
-	var rows [][]cell
+	var rows [][]ui.Cell
 	for _, n := range names {
-		local := cell{text: dim("—")}
+		local := ui.Cell{Text: dim("—")}
 		if b.inLocal(n) {
-			local = cell{kind: cellCheck, disabled: only == sideProton}
+			local = ui.Cell{Kind: ui.CellCheck, Disabled: only == sideProton}
 		}
-		proton := cell{text: dim("—")}
+		proton := ui.Cell{Text: dim("—")}
 		if b.inRemote(n) {
-			proton = cell{kind: cellCheck, disabled: only == sideLocal}
+			proton = ui.Cell{Kind: ui.CellCheck, Disabled: only == sideLocal}
 		}
-		diff := cell{}
+		diff := ui.Cell{}
 		switch {
 		case b.differs(n):
-			diff = cell{kind: cellButton, text: "differs " + plain(countText(b.local[n], b.remote[n].Sieve)) + "  view"}
+			diff = ui.Cell{Kind: ui.CellButton, Text: "differs " + plain(countText(b.local[n], b.remote[n].Sieve)) + "  view"}
 		case b.inLocal(n) && b.inRemote(n):
-			diff = cell{text: dim("same")}
+			diff = ui.Cell{Text: dim("same")}
 		}
-		rows = append(rows, []cell{{text: n}, local, proton, diff})
+		rows = append(rows, []ui.Cell{{Text: n}, local, proton, diff})
 	}
 	header := []string{heading("Copy rules"),
 		dim("Tick Local to copy to Proton, Proton to copy to local."), ""}
-	actions := []row{{text: "Go to confirmation"}, {text: "Cancel"}}
-	at := gridPos{}
+	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
+	at := ui.GridPos{}
 	for {
 		ev, after, ok := showGrid(header, []string{"Name", "Local", "Proton", "Diff"}, rows, actions, at)
-		rows, at = after, ev.pos
+		rows, at = after, ev.Pos
 		switch {
-		case !ok || ev.action == 1:
+		case !ok || ev.Action == 1:
 			return copyPlan{}, false
-		case ev.action < 0:
-			showDiff(b, names[ev.pos.r])
+		case ev.Action < 0:
+			showDiff(b, names[ev.Pos.R])
 			continue
 		}
 		var plan copyPlan
 		for i, n := range names {
 			switch {
-			case rows[i][1].on:
+			case rows[i][1].On:
 				plan.toProton = append(plan.toProton, n)
-			case rows[i][2].on:
+			case rows[i][2].On:
 				plan.toLocal = append(plan.toLocal, n)
 			}
 		}
@@ -435,36 +437,36 @@ func runDelete(args []string) int {
 // one column ("local", "proton" or "both").
 func pickDelete(b both, only string) (deletePlan, bool) {
 	names := b.names()
-	var rows [][]cell
+	var rows [][]ui.Cell
 	for _, n := range names {
-		local, proton, bothCell := cell{text: dim("—")}, cell{text: dim("—")}, cell{text: dim("—")}
+		local, proton, bothCell := ui.Cell{Text: dim("—")}, ui.Cell{Text: dim("—")}, ui.Cell{Text: dim("—")}
 		if b.inLocal(n) {
-			local = cell{kind: cellCheck, disabled: only != "" && only != sideLocal}
+			local = ui.Cell{Kind: ui.CellCheck, Disabled: only != "" && only != sideLocal}
 		}
 		if b.inRemote(n) {
-			proton = cell{kind: cellCheck, disabled: only != "" && only != sideProton}
+			proton = ui.Cell{Kind: ui.CellCheck, Disabled: only != "" && only != sideProton}
 		}
 		if b.inLocal(n) && b.inRemote(n) {
-			bothCell = cell{kind: cellCheck, disabled: only != "" && only != "both"}
+			bothCell = ui.Cell{Kind: ui.CellCheck, Disabled: only != "" && only != "both"}
 		}
-		rows = append(rows, []cell{{text: n}, local, proton, bothCell})
+		rows = append(rows, []ui.Cell{{Text: n}, local, proton, bothCell})
 	}
 	header := []string{heading("Delete rules"),
 		dim("Tick where to delete each rule."), ""}
-	actions := []row{{text: "Go to confirmation"}, {text: "Cancel"}}
-	at := gridPos{}
+	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
+	at := ui.GridPos{}
 	for {
 		ev, after, ok := showGrid(header, []string{"Name", "Local", "Proton", "Both"}, rows, actions, at)
-		rows, at = after, ev.pos
-		if !ok || ev.action == 1 {
+		rows, at = after, ev.Pos
+		if !ok || ev.Action == 1 {
 			return deletePlan{}, false
 		}
 		var plan deletePlan
 		for i, n := range names {
-			if rows[i][1].on || rows[i][3].on {
+			if rows[i][1].On || rows[i][3].On {
 				plan.local = append(plan.local, n)
 			}
-			if rows[i][2].on || rows[i][3].on {
+			if rows[i][2].On || rows[i][3].On {
 				plan.proton = append(plan.proton, n)
 			}
 		}

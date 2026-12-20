@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // item is one filter a sync would change.
@@ -65,7 +67,7 @@ func (p *syncPlan) details() string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	return renderTable(
+	return ui.Table(
 		[]string{createColour("Create"), updateColour("Update"), deleteColour("Delete")},
 		[][]string{{cell(p.Creates, false), cell(p.Updates, true), cell(p.Deletes, false)}},
 		false)
@@ -299,15 +301,15 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		goOn, dryRun, details, cancel = 4, 5, 7, 8
 	)
 	for {
-		var rows []row
+		var rows []ui.Row
 		for _, k := range kinds {
-			r := row{text: k.text, toggle: true, on: *k.on && len(k.items) > 0, disabled: len(k.items) == 0}
-			if !r.disabled {
-				r.text = k.colour(r.text)
+			r := ui.Row{Text: k.text, Toggle: true, On: *k.on && len(k.items) > 0, Disabled: len(k.items) == 0}
+			if !r.Disabled {
+				r.Text = k.colour(r.Text)
 			}
 			rows = append(rows, r)
 		}
-		rows = append(rows, row{}, row{text: "Go to confirmation"}, row{text: "Verify with a dry-run"}, row{}, row{text: "View details"}, row{text: "Cancel"})
+		rows = append(rows, ui.Row{}, ui.Row{Text: "Go to confirmation"}, ui.Row{Text: "Verify with a dry-run"}, ui.Row{}, ui.Row{Text: "View details"}, ui.Row{Text: "Cancel"})
 
 		header := []string{heading(p.title()), ""}
 		if w := p.filtered(want).warning(); w != "" {
@@ -317,7 +319,7 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		header = append(header, "")
 		i, after, ok := showScreen(header, rows)
 		for j, k := range kinds {
-			*k.on = after[j].on
+			*k.on = after[j].On
 		}
 		switch {
 		case !ok || i == cancel:
@@ -373,6 +375,6 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 	}
 	header = append(header, backupNote(p.dest(), backup)...)
 	header = append(header, "")
-	i, _, ok := showScreen(header, []row{{text: "Start sync now"}, {text: "Back"}})
+	i, _, ok := showScreen(header, []ui.Row{{Text: "Start sync now"}, {Text: "Back"}})
 	return ok && i == 0
 }

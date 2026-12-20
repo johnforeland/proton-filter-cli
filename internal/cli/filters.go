@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/term"
-
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // Throughout, "+" lines are only in the local file and "-" lines only on
@@ -21,20 +21,35 @@ import (
 // ---- colour ----
 
 // colour is on when stdout is a terminal; a variable so tests can turn it off.
-var colour = term.IsTerminal(int(os.Stdout.Fd()))
+var colour = ui.StdoutStyler().On
 
-func paint(code, s string) string {
-	if !colour || s == "" {
-		return s
-	}
-	return "\x1b[" + code + "m" + s + "\x1b[0m"
+func style() ui.Styler { return ui.Styler{On: colour} }
+
+func paint(code, s string) string { return style().Paint(code, s) }
+
+func red(s string) string    { return style().Red(s) }
+func green(s string) string  { return style().Green(s) }
+func yellow(s string) string { return style().Yellow(s) }
+func dim(s string) string    { return style().Dim(s) }
+func bold(s string) string   { return style().Bold(s) }
+
+func heading(s string) string      { return style().Heading(s) }
+func createColour(s string) string { return style().Create(s) }
+func updateColour(s string) string { return style().Update(s) }
+func deleteColour(s string) string { return style().Delete(s) }
+
+func plain(s string) string      { return ui.Plain(s) }
+func visibleLen(s string) int    { return ui.VisibleLen(s) }
+func termWidth() int             { return ui.TermWidth() }
+func fit(s string, n int) string { return ui.Fit(s, n) }
+
+// showScreen shows a screen of rows; a variable so tests can answer.
+var showScreen = ui.Show
+
+// showGrid shows a grid; a variable so tests can answer.
+var showGrid = func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
+	return ui.ShowGrid(style(), header, cols, rows, actions, at)
 }
-
-func red(s string) string    { return paint("31", s) }
-func green(s string) string  { return paint("32", s) }
-func yellow(s string) string { return paint("33", s) }
-func dim(s string) string    { return paint("2", s) }
-func bold(s string) string   { return paint("1", s) }
 
 // ---- diff ----
 

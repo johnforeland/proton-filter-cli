@@ -11,6 +11,8 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // ---- login ----
@@ -99,7 +101,7 @@ func showQR(code string) error {
 	if term.IsTerminal(int(os.Stderr.Fd())) {
 		start, end = "\x1b[30;107m", "\x1b[0m"
 	}
-	for _, line := range halfBlocks(qr.Bitmap()) {
+	for _, line := range ui.HalfBlocks(qr.Bitmap()) {
 		fmt.Fprintln(os.Stderr, start+line+end)
 	}
 	fmt.Fprintln(os.Stderr)
@@ -109,31 +111,6 @@ func showQR(code string) error {
 	fmt.Fprintln(os.Stderr, "The code lasts 9 minutes. Ctrl+C stops.")
 	spin("Waiting for approval…")
 	return nil
-}
-
-// halfBlocks draws two rows of modules per line, since a terminal cell is
-// about twice as tall as it is wide. Dark modules are drawn as blocks.
-func halfBlocks(modules [][]bool) []string {
-	var lines []string
-	for y := 0; y < len(modules); y += 2 {
-		var b strings.Builder
-		for x := range modules[y] {
-			upper := modules[y][x]
-			lower := y+1 < len(modules) && modules[y+1][x]
-			switch {
-			case upper && lower:
-				b.WriteString("█")
-			case upper:
-				b.WriteString("▀")
-			case lower:
-				b.WriteString("▄")
-			default:
-				b.WriteString(" ")
-			}
-		}
-		lines = append(lines, b.String())
-	}
-	return lines
 }
 
 func saveLogin(common *commonFlags, creds *auth.Credentials) int {

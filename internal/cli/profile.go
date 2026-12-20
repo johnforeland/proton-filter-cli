@@ -5,6 +5,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // activeProfile is the profile the menu runs its commands with. A command
@@ -22,11 +24,11 @@ func chooseProfile(current string) string {
 	}
 	for {
 		names := profilesIn(cfg)
-		rows := make([]row, 0, len(names)+2)
+		rows := make([]ui.Row, 0, len(names)+2)
 		for _, n := range names {
-			rows = append(rows, row{text: n, focus: n == current})
+			rows = append(rows, ui.Row{Text: n, Focus: n == current})
 		}
-		rows = append(rows, row{}, row{text: "New profile…"})
+		rows = append(rows, ui.Row{}, ui.Row{Text: "New profile…"})
 		i, _, ok := showScreen([]string{heading("Choose a profile"), ""}, rows)
 		if !ok {
 			return current

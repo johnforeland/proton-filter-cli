@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // settings are kept in one JSON file per profile, next to its filters and
@@ -159,10 +160,7 @@ func setSetting(s *settings, key, value string) error {
 
 // readLine asks for a line of text on the terminal. A variable so tests can
 // answer.
-var readLine = func(prompt string) (string, error) {
-	fmt.Fprint(os.Stderr, prompt)
-	return bufio.NewReader(os.Stdin).ReadString('\n')
-}
+var readLine = ui.ReadLine
 
 func runSettings(args []string) int {
 	fs, common := newFlagSet("settings")
@@ -200,12 +198,12 @@ func runSettings(args []string) int {
 
 	for {
 		header := []string{heading("Settings for profile " + profile), dim(tilde(file)), ""}
-		rows := []row{
-			{text: fmt.Sprintf("filters-path    %s", tilde(s.FiltersDir))},
-			{text: fmt.Sprintf("backup-path     %s", tilde(s.BackupDir))},
-			{text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
+		rows := []ui.Row{
+			{Text: fmt.Sprintf("filters-path    %s", tilde(s.FiltersDir))},
+			{Text: fmt.Sprintf("backup-path     %s", tilde(s.BackupDir))},
+			{Text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
 			{},
-			{text: "Back"},
+			{Text: "Back"},
 		}
 		i, _, ok := showScreen(header, rows)
 		if !ok || i == 4 {

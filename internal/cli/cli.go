@@ -8,11 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"text/tabwriter"
-	"time"
 
-	"golang.org/x/term"
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // command is one command, or a group of them. The help, the menu and
@@ -79,24 +77,24 @@ func (m menuItem) description() string {
 
 // menuRows lays the menu out as screen rows; the entry named focus starts
 // selected.
-func menuRows(items []menuItem, focus string) []row {
+func menuRows(items []menuItem, focus string) []ui.Row {
 	width := 0
 	for _, m := range items {
 		width = max(width, len(m.label))
 	}
-	var rows []row
+	var rows []ui.Row
 	for _, m := range items {
 		switch {
 		case m.gap():
-			rows = append(rows, row{})
+			rows = append(rows, ui.Row{})
 		case m.group != "":
-			rows = append(rows, row{text: dim("[" + m.group + "]"), title: true})
+			rows = append(rows, ui.Row{Text: dim("[" + m.group + "]"), Title: true})
 		case m.act == "profile":
-			rows = append(rows, row{text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+activeProfile+")")), focus: m.label == focus})
+			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+activeProfile+")")), Focus: m.label == focus})
 		case len(m.args) == 0:
-			rows = append(rows, row{text: m.label, focus: m.label == focus})
+			rows = append(rows, ui.Row{Text: m.label, Focus: m.label == focus})
 		default:
-			rows = append(rows, row{text: fmt.Sprintf("%-*s  %s", width, m.label, dim(m.description())), focus: m.label == focus})
+			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim(m.description())), Focus: m.label == focus})
 		}
 	}
 	return rows
@@ -506,10 +504,9 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 
 // ---- menu ----
 
-// interactive reports whether there is a person at a terminal to ask.
-var interactive = func() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
-}
+// interactive reports whether there is a person at a terminal to ask. A
+// variable so tests can answer.
+var interactive = ui.Interactive
 
 // runMenu shows the menu until the person quits. After a command finishes
 // it comes back to the menu, on the same entry.
@@ -554,58 +551,15 @@ var skipPause bool
 
 // waitForKey keeps a command's output on screen until the person presses a
 // key, so the menu doesn't push it away. A variable so tests can skip it.
-var waitForKey = func() {
-	fmt.Fprint(os.Stderr, "\x1b[2mPress any key to continue…\x1b[0m")
-	defer fmt.Fprint(os.Stderr, "\r\x1b[K")
-	fd := int(os.Stdin.Fd())
-	state, err := term.MakeRaw(fd)
-	if err != nil {
-		return
-	}
-	defer term.Restore(fd, state)
-	_, _ = os.Stdin.Read(make([]byte, 16))
-}
+var waitForKey = ui.WaitForKey
 
 // ---- spinner ----
 
-var spinMu sync.Mutex
-var spinStop func()
+var spinner ui.Spinner
 
-// spin shows msg with a spinner on stderr until stopSpinner is called, or
-// the next spin replaces it. Nothing is shown when stderr isn't a terminal.
-func spin(msg string) {
-	stopSpinner()
-	if !term.IsTerminal(int(os.Stderr.Fd())) {
-		return
-	}
-	done, finished := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(finished)
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-		t := time.NewTicker(80 * time.Millisecond)
-		defer t.Stop()
-		for i := 0; ; i++ {
-			fmt.Fprintf(os.Stderr, "\r\x1b[K\x1b[36m%s\x1b[0m %s", frames[i%len(frames)], msg)
-			select {
-			case <-done:
-				fmt.Fprint(os.Stderr, "\r\x1b[K")
-				return
-			case <-t.C:
-			}
-		}
-	}()
-	spinMu.Lock()
-	spinStop = func() { close(done); <-finished }
-	spinMu.Unlock()
-}
+// spin shows msg with a spinner on stderr until stopSpinner is called, or the
+// next spin replaces it.
+func spin(msg string) { spinner.Start(msg) }
 
 // stopSpinner clears the spinner, if one is showing.
-func stopSpinner() {
-	spinMu.Lock()
-	stop := spinStop
-	spinStop = nil
-	spinMu.Unlock()
-	if stop != nil {
-		stop()
-	}
-}
+func stopSpinner() { spinner.Stop() }

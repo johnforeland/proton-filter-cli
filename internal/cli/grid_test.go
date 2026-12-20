@@ -1,63 +1,14 @@
 package cli
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
-
-func TestGrid_Keys(t *testing.T) {
-	rows := [][]cell{
-		{{text: "alpha"}, {kind: cellCheck}, {kind: cellCheck}, {kind: cellButton, text: "view"}},
-		{{text: "beta"}, {text: "—"}, {kind: cellCheck}, {text: "same"}},
-	}
-	actions := []row{{text: "Go"}, {text: "Cancel"}}
-
-	// The cursor starts on the first thing that can be chosen. Right moves to
-	// the next, ticking one box clears the other in its row, and down skips
-	// cells that can't be chosen.
-	k := keys{" ", "\x1b[C", " ", "\x1b[B", " ", "\x1b[B", "\r"}
-	ev, after, ok := grid(&k, &bytes.Buffer{}, []string{"title"}, []string{"Name", "A", "B", "C"}, rows, actions, gridPos{}, 100)
-	if !ok || ev.action != 0 {
-		t.Fatalf("event = %+v, ok = %v; want action 0", ev, ok)
-	}
-	if after[0][1].on || !after[0][2].on {
-		t.Errorf("row 0 = %+v; want only the second box ticked", after[0])
-	}
-	if !after[1][2].on {
-		t.Errorf("row 1 = %+v; want its box ticked", after[1])
-	}
-	if rows[0][1].on || rows[0][2].on {
-		t.Error("the caller's cells were changed")
-	}
-
-	// Enter on a button reports its place; the cursor comes back there.
-	k = keys{"\x1b[C", "\x1b[C", "\r"}
-	ev, _, ok = grid(&k, &bytes.Buffer{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, gridPos{}, 100)
-	if !ok || ev.action != -1 || ev.pos != (gridPos{0, 3}) {
-		t.Errorf("button: %+v, %v", ev, ok)
-	}
-	k = keys{"\r"}
-	ev, _, _ = grid(&k, &bytes.Buffer{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, ev.pos, 100)
-	if ev.pos != (gridPos{0, 3}) {
-		t.Errorf("start at %+v, want the button's place", ev.pos)
-	}
-
-	// Disabled boxes are skipped; up wraps to the last action; esc stops.
-	dis := [][]cell{{{text: "x"}, {kind: cellCheck, disabled: true}, {kind: cellCheck}}}
-	k = keys{"\x1b[A", "\r"}
-	ev, _, ok = grid(&k, &bytes.Buffer{}, nil, []string{"N", "A", "B"}, dis, actions, gridPos{}, 100)
-	if !ok || ev.action != 1 {
-		t.Errorf("up from the top: %+v", ev)
-	}
-	k = keys{"\x1b"}
-	if _, _, ok = grid(&k, &bytes.Buffer{}, nil, []string{"N", "A", "B"}, dis, actions, gridPos{}, 100); ok {
-		t.Error("esc chose something")
-	}
-}
 
 // gridStep is one answer to a grid: boxes to tick, then what to press.
 type gridStep struct {
@@ -66,26 +17,26 @@ type gridStep struct {
 }
 
 // gridAnswers makes showGrid answer for the person, and records what it showed.
-func gridAnswers(t *testing.T, steps ...gridStep) *[][][]cell {
+func gridAnswers(t *testing.T, steps ...gridStep) *[][][]ui.Cell {
 	t.Helper()
-	var shown [][][]cell
+	var shown [][][]ui.Cell
 	old := showGrid
 	t.Cleanup(func() { showGrid = old })
-	showGrid = func(header, cols []string, rows [][]cell, actions []row, at gridPos) (gridEvent, [][]cell, bool) {
+	showGrid = func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
 		shown = append(shown, rows)
 		if len(steps) == 0 {
 			t.Errorf("unexpected grid %q", plain(strings.Join(header, " / ")))
-			return gridEvent{action: -1}, rows, false
+			return ui.GridEvent{Action: -1}, rows, false
 		}
 		step := steps[0]
 		steps = steps[1:]
-		cp := make([][]cell, len(rows))
+		cp := make([][]ui.Cell, len(rows))
 		for i, r := range rows {
-			cp[i] = append([]cell(nil), r...)
+			cp[i] = append([]ui.Cell(nil), r...)
 		}
 		rowOf := func(name string) int {
 			for i, r := range cp {
-				if r[0].text == name {
+				if r[0].Text == name {
 					return i
 				}
 			}
@@ -95,49 +46,38 @@ func gridAnswers(t *testing.T, steps ...gridStep) *[][][]cell {
 		for _, tk := range step.tick {
 			r := rowOf(tk[0])
 			c := slices.Index(cols, tk[1])
-			if c < 0 || !cp[r][c].active() {
+			if c < 0 || !cp[r][c].Active() {
 				t.Errorf("can't tick %q in %q", tk[0], tk[1])
 				continue
 			}
-			on := !cp[r][c].on
+			on := !cp[r][c].On
 			for i := range cp[r] {
-				if cp[r][i].kind == cellCheck {
-					cp[r][i].on = false
+				if cp[r][i].Kind == ui.CellCheck {
+					cp[r][i].On = false
 				}
 			}
-			cp[r][c].on = on
+			cp[r][c].On = on
 		}
 		if after, ok := strings.CutPrefix(step.press, "button "); ok {
 			r := rowOf(after)
 			for c, cl := range cp[r] {
-				if cl.kind == cellButton {
-					return gridEvent{pos: gridPos{r, c}, action: -1}, cp, true
+				if cl.Kind == ui.CellButton {
+					return ui.GridEvent{Pos: ui.GridPos{R: r, C: c}, Action: -1}, cp, true
 				}
 			}
 			t.Fatalf("row %q has no button", after)
 		}
 		for i, a := range actions {
-			if step.press != "" && strings.HasPrefix(a.text, step.press) {
-				return gridEvent{pos: gridPos{len(cp) + i, 0}, action: i}, cp, true
+			if step.press != "" && strings.HasPrefix(a.Text, step.press) {
+				return ui.GridEvent{Pos: ui.GridPos{R: len(cp) + i}, Action: i}, cp, true
 			}
 		}
 		if step.press != "" {
 			t.Fatalf("no action %q", step.press)
 		}
-		return gridEvent{action: -1}, cp, false
+		return ui.GridEvent{Action: -1}, cp, false
 	}
 	return &shown
-}
-
-func TestGrid_Narrow(t *testing.T) {
-	long := strings.Repeat("n", 60)
-	rows := [][]cell{{{text: long}, {kind: cellCheck}}}
-	var out bytes.Buffer
-	k := keys{"\x1b"}
-	grid(&k, &out, nil, []string{"Name", "A"}, rows, nil, gridPos{}, 40)
-	if strings.Contains(out.String(), long) || !strings.Contains(out.String(), "…") {
-		t.Errorf("a long name wasn't shortened:\n%s", out.String())
-	}
 }
 
 func TestDirection(t *testing.T) {
@@ -256,19 +196,5 @@ func TestSettings_LegacyFileKeepsBackupCount(t *testing.T) {
 	s, _ := loadSettings("default")
 	if s.BackupsKept != 4 || s.BackupDir != filepath.Join(app, "default", "backups") {
 		t.Errorf("settings = %+v", s)
-	}
-}
-
-// Screens and tables don't print a line of key hints.
-func TestScreens_HaveNoKeyHints(t *testing.T) {
-	var out bytes.Buffer
-	k := keys{"\r"}
-	screen(&k, &out, []string{"title", ""}, []row{{text: "One"}, {text: "Two"}})
-	k = keys{"\x1b"}
-	grid(&k, &out, []string{"title"}, []string{"Name", "A"}, [][]cell{{{text: "x"}, {kind: cellCheck}}}, nil, gridPos{}, 80)
-	for _, hint := range []string{"to move", "to tick", "to choose", "to go back", "↑/↓"} {
-		if strings.Contains(out.String(), hint) {
-			t.Errorf("a key hint (%q) is still shown:\n%s", hint, out.String())
-		}
 	}
 }

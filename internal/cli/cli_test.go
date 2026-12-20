@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 func captureHelp(t *testing.T) *bytes.Buffer {
@@ -146,19 +148,19 @@ func TestMenu_Layout(t *testing.T) {
 	rows := menuRows(menu, "settings")
 	var text []string
 	for _, r := range rows {
-		text = append(text, plain(r.text))
+		text = append(text, plain(r.Text))
 	}
 	for _, want := range []string{"[sync]", "sync to proton  Sync local filters to Proton", "sync local      Sync local filters with Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
 		if !slices.Contains(text, want) {
 			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}
 	}
-	if !rows[0].title || rows[0].selectable() {
+	if !rows[0].Title || rows[0].Selectable() {
 		t.Errorf("the menu should start with a title that can't be chosen, with no gap of its own: %+v", rows[0])
 	}
 	for _, r := range rows {
-		if r.focus != (plain(r.text) == "settings        Show or change settings") {
-			t.Errorf("focus on %q", r.text)
+		if r.Focus != (plain(r.Text) == "settings        Show or change settings") {
+			t.Errorf("focus on %q", r.Text)
 		}
 	}
 }
@@ -168,14 +170,14 @@ func menuAnswers(t *testing.T, labels ...string) {
 	t.Helper()
 	old := showScreen
 	t.Cleanup(func() { showScreen = old })
-	showScreen = func(header []string, rows []row) (int, []row, bool) {
+	showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
 		if len(labels) == 0 {
 			return -1, rows, false
 		}
 		want := labels[0]
 		labels = labels[1:]
 		for i, r := range rows {
-			if r.selectable() && strings.HasPrefix(plain(r.text), want) {
+			if r.Selectable() && strings.HasPrefix(plain(r.Text), want) {
 				return i, rows, true
 			}
 		}

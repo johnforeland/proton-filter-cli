@@ -86,7 +86,7 @@ func TestChooseProfile(t *testing.T) {
 	if c, _, _ := loadConfig(); c.Profile != "work" {
 		t.Errorf("remembered %q", c.Profile)
 	}
-	if rows := (*seen)[0].rows; !rows[0].focus || rows[1].focus || rows[0].text != "default" || rows[1].text != "work" {
+	if rows := (*seen)[0].rows; !rows[0].Focus || rows[1].Focus || rows[0].Text != "default" || rows[1].Text != "work" {
 		t.Errorf("rows = %+v; want default selected, then work", rows)
 	}
 
@@ -132,8 +132,8 @@ func TestStartProfile(t *testing.T) {
 	}
 	var focused []string
 	for _, r := range (*seen)[0].rows {
-		if r.focus {
-			focused = append(focused, r.text)
+		if r.Focus {
+			focused = append(focused, r.Text)
 		}
 	}
 	if !slices.Equal(focused, []string{"work"}) {
@@ -147,7 +147,7 @@ func TestMenu_ProfileEntry(t *testing.T) {
 	t.Cleanup(func() { activeProfile = "default" })
 	var found bool
 	for _, r := range menuRows(menu, "") {
-		if strings.HasPrefix(plain(r.text), "profile") && strings.Contains(plain(r.text), "Switch profile (now: work)") {
+		if strings.HasPrefix(plain(r.Text), "profile") && strings.Contains(plain(r.Text), "Switch profile (now: work)") {
 			found = true
 		}
 	}
@@ -297,12 +297,12 @@ func TestInit_Wizard(t *testing.T) {
 	if h := plain(strings.Join(first.header, "\n")); !strings.Contains(h, "Stored in:") {
 		t.Errorf("first screen:\n%s", h)
 	}
-	if !strings.Contains(plain(first.rows[0].text), tilde(app)) || !strings.HasPrefix(plain(first.rows[1].text), "Custom folder") || len(first.rows) != 4 {
+	if !strings.Contains(plain(first.rows[0].Text), tilde(app)) || !strings.HasPrefix(plain(first.rows[1].Text), "Custom folder") || len(first.rows) != 4 {
 		t.Errorf("rows = %+v", first.rows)
 	}
 	// The layout question names the folder and shows both choices briefly.
 	second := (*seen)[1]
-	if !strings.Contains(plain(second.rows[0].text), "<profile>/filters, backups") || !strings.HasPrefix(plain(second.rows[1].text), "Single profile") {
+	if !strings.Contains(plain(second.rows[0].Text), "<profile>/filters, backups") || !strings.HasPrefix(plain(second.rows[1].Text), "Single profile") {
 		t.Errorf("layout screen = %+v", second)
 	}
 }

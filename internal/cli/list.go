@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // both holds the filters on each side: local files and filters on Proton Mail.
@@ -55,7 +57,7 @@ func showDiff(b both, name string) {
 		fmt.Println(l)
 	}
 	fmt.Println()
-	showScreen(nil, []row{{text: "Back"}})
+	showScreen(nil, []ui.Row{{Text: "Back"}})
 }
 
 func runList(args []string) int {
@@ -110,7 +112,7 @@ func runList(args []string) int {
 		for _, l := range lines {
 			rows = append(rows, []string{l.name, l.status, l.state, l.diff})
 		}
-		fmt.Print(renderTable([]string{"Name", "Status", "Local", "Diff"}, rows, true))
+		fmt.Print(ui.Table([]string{"Name", "Status", "Local", "Diff"}, rows, true))
 		if *showDiffs {
 			for _, n := range differs {
 				fmt.Println()
@@ -124,24 +126,24 @@ func runList(args []string) int {
 		return 0
 	}
 
-	var rows [][]cell
+	var rows [][]ui.Cell
 	for _, l := range lines {
-		rows = append(rows, []cell{
-			{text: l.name, kind: cellButton},
-			{text: l.status, kind: cellText},
-			{text: l.state, kind: cellText},
-			{text: l.diff, kind: cellText},
+		rows = append(rows, []ui.Cell{
+			{Text: l.name, Kind: ui.CellButton},
+			{Text: l.status, Kind: ui.CellText},
+			{Text: l.state, Kind: ui.CellText},
+			{Text: l.diff, Kind: ui.CellText},
 		})
 	}
 	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail"), ""}
-	at := gridPos{}
+	at := ui.GridPos{}
 	for {
-		ev, _, ok := showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []row{{text: "Back"}}, at)
-		at = ev.pos
-		if !ok || ev.action == 0 {
+		ev, _, ok := showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []ui.Row{{Text: "Back"}}, at)
+		at = ev.Pos
+		if !ok || ev.Action == 0 {
 			skipPause = true
 			return 0
 		}
-		showDiff(b, lines[ev.pos.r].name)
+		showDiff(b, lines[ev.Pos.R].name)
 	}
 }

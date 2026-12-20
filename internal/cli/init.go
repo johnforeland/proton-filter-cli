@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
 // init never moves anything. Changing the place only changes where the
@@ -74,11 +76,11 @@ func askInit(old config, title string) (nw config, ok bool) {
 	for {
 		switch step {
 		case 0:
-			rows := []row{
-				{text: "App folder         " + dim(tilde(app))},
-				{text: "Custom folder"},
+			rows := []ui.Row{
+				{Text: "App folder         " + dim(tilde(app))},
+				{Text: "Custom folder"},
 				{},
-				{text: "Cancel"},
+				{Text: "Cancel"},
 			}
 			i, _, picked := showScreen(block("Stored in:"), rows)
 			if !picked || i == 3 {
@@ -131,11 +133,11 @@ func askInit(old config, title string) (nw config, ok bool) {
 			answers = append(answers, prompt+shown)
 			step = 2
 		case 2:
-			rows := []row{
-				{text: "Multiple profiles  " + dim(tilde(nw.Root)+"/<profile>/filters, backups")},
-				{text: "Single profile     " + dim(tilde(nw.Root)+"/filters, backups")},
+			rows := []ui.Row{
+				{Text: "Multiple profiles  " + dim(tilde(nw.Root)+"/<profile>/filters, backups")},
+				{Text: "Single profile     " + dim(tilde(nw.Root)+"/filters, backups")},
 				{},
-				{text: "Back"},
+				{Text: "Back"},
 			}
 			i, _, picked := showScreen(block("Profiles:"), rows)
 			if !picked || i == 3 {
@@ -151,7 +153,7 @@ func askInit(old config, title string) (nw config, ok bool) {
 			answers = append(answers, "Profiles: "+label)
 			step = 3
 		case 3:
-			j, _, picked := showScreen(block(""), []row{{text: "Apply"}, {text: "Back"}, {text: "Cancel"}})
+			j, _, picked := showScreen(block(""), []ui.Row{{Text: "Apply"}, {Text: "Back"}, {Text: "Cancel"}})
 			switch {
 			case !picked || j == 2:
 				return config{}, false
@@ -263,7 +265,7 @@ func runInit(args []string) int {
 		nw.Root, nw.Layout = root, layout
 	}
 	if !*noConfirm && interactive() {
-		if j, _, ok := showScreen([]string{heading("Confirm"), "", describe(nw), ""}, []row{{text: "Apply"}, {text: "Cancel"}}); !ok || j == 1 {
+		if j, _, ok := showScreen([]string{heading("Confirm"), "", describe(nw), ""}, []ui.Row{{Text: "Apply"}, {Text: "Cancel"}}); !ok || j == 1 {
 			skipPause = true
 			return 0
 		}
