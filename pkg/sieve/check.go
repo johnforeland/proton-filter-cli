@@ -23,11 +23,12 @@ var ProtonExtensions = []string{
 	"relational",
 	"comparator-i;ascii-numeric",
 	"spamtest",
+	"include",
 }
 
 // notInGoSieve are Proton extensions go-sieve can't load. A script that
 // requires one is checked for syntax and extensions only.
-var notInGoSieve = []string{"spamtest"}
+var notInGoSieve = []string{"spamtest", "include"}
 
 // Problem is one error in a script, at a 1-based line and column when known.
 type Problem struct {
@@ -47,7 +48,7 @@ func (p Problem) String() string {
 type Result struct {
 	Problems []Problem
 	// Partial is set when the script requires an extension go-sieve can't
-	// load (spamtest), so only syntax and extensions were checked.
+	// load (spamtest, include), so only syntax and extensions were checked.
 	Partial []string
 }
 

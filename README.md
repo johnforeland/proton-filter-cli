@@ -102,7 +102,7 @@ filters/spam.sieve:1:9: extension "envelope" is not supported by Proton Mail
 
 1. Parses it, and reports errors as `file:line:col`.
 2. Allows only the extensions Proton Mail supports, and rejects any other `require`, including ones that are standard Sieve but not supported by Proton, such as `envelope`, `body`, `copy` or `reject`.
-3. Loads it in [go-sieve](https://github.com/foxcpp/go-sieve)'s interpreter, which catches unknown commands, wrong arguments and missing `require`s. Scripts that use `spamtest` skip this step, since go-sieve doesn't support it, and get a note saying so.
+3. Loads it in [go-sieve](https://github.com/foxcpp/go-sieve)'s interpreter, which catches unknown commands, wrong arguments and missing `require`s. Scripts that use `spamtest` or `include` skip this step, since go-sieve doesn't support them, and get a note saying so.
 
 It exits non-zero if any file fails. `filter sync`, dry runs included, runs the same lint before it logs in, so a broken script never uses up a token. go-sieve accepts some invalid scripts, so Proton's own check still runs before anything changes. If lint ever rejects a script that Proton accepts, `filter sync --skip-lint` skips it.
 
@@ -207,7 +207,7 @@ func main() {
 
 ## Sieve support
 
-Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, and `spamtest`. `filter lint` and `filter sync` reject any other `require`.
+Proton Mail supports Sieve version 2 with these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, `spamtest` and `include` (for `return`, as in Proton's own generated filters). `filter lint` and `filter sync` reject any other `require`.
 
 See [examples/example.sieve](examples/example.sieve) for a sample filter.
 

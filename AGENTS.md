@@ -27,3 +27,4 @@ Go CLI and library that syncs local `.sieve` files to Proton Mail. There is no G
 - A profile is chosen only by `--profile` (default `default`), never by an environment variable. Never fall back from one profile, file or token to another.
 - Never print passwords or tokens. Keep `pkg/api` limited to `/mail/v4/filters`.
 - Branches: `feature/*`, `bug/*` or `breaking/*`. Every push to `main` that passes CI publishes a release.
+- PR descriptions are short: a few bullets grouped under **Features**, **Bugs**, **Breaking**, **Refactor** and **Docs** (only the groups that apply), each saying what changed for the user, in a few words. No implementation details, test lists, internal reasoning, or references to private discussion or other tools ("cleaned up help output", not how or why it was styled).
