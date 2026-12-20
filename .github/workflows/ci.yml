@@ -109,3 +109,5 @@ jobs:
       group: release
       cancel-in-progress: false
     uses: ./.github/workflows/auto-release.yml
+    secrets:
+      HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}

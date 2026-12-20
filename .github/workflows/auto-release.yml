@@ -3,6 +3,9 @@ name: Auto Release
 # Called by ci.yml once every check on main has passed.
 on:
   workflow_call:
+    secrets:
+      HOMEBREW_TAP_DEPLOY_KEY:
+        required: false
 
 permissions:
   contents: write
