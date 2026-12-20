@@ -138,3 +138,25 @@ func TestFile_RefusesOtherFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestFile_RefusesOpenPermissions(t *testing.T) {
+	f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
+	if err := f.Save("default", &Credentials{UID: "u", RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(f.Path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Load("default"); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Fatalf("Load error = %v, want a chmod hint", err)
+	}
+	if err := f.Save("other", &Credentials{UID: "u", RefreshToken: "r"}); err == nil {
+		t.Fatal("Save over an open file succeeded")
+	}
+	if err := os.Chmod(f.Path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Load("default"); err != nil {
+		t.Fatal(err)
+	}
+}

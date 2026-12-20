@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -54,7 +55,26 @@ func (c *Client) ListFilters() ([]Filter, error) {
 	if err := readResponse(resp, &out); err != nil {
 		return nil, fmt.Errorf("list filters: %w", err)
 	}
+	for i := range out.Filters {
+		out.Filters[i].Name = cleanText(out.Filters[i].Name, false)
+		out.Filters[i].Sieve = cleanText(out.Filters[i].Sieve, true)
+	}
 	return out.Filters, nil
+}
+
+// cleanText drops control characters, so a name or script from Proton can't
+// move the cursor or rewrite the screen when it is printed. Scripts keep
+// their line breaks and tabs.
+func cleanText(s string, multiline bool) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case multiline && (r == '\n' || r == '\r' || r == '\t'):
+			return r
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // CreateFilter creates a new enabled sieve filter with the given name and script.

@@ -105,6 +105,8 @@ jobs:
     needs: [build, test]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     concurrency:
       group: release
       cancel-in-progress: false

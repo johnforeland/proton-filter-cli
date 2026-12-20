@@ -18,3 +18,6 @@ Thumbs.db
 
 # Editor settings (tasks live in the workspace file)
 .vscode/
+
+# Claude Code local state
+/.claude/
