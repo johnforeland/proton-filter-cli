@@ -2,7 +2,7 @@
 
 // Live tests against a real Proton account, run by CI's Integration job:
 //
-//	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./cmd/proton-filter/
+//	PROTON_UID=... PROTON_ACCESS_TOKEN=... go test -tags live -run Live ./internal/cli/
 //
 // They use the access token, or log in with PROTON_USERNAME and
 // PROTON_PASSWORD once if it has expired.
@@ -10,7 +10,7 @@
 // The account must be one used only for tests: every test starts and ends by
 // deleting every filter on it, because Proton's free plan allows one active
 // filter. Tests run one after another.
-package main
+package cli
 
 import (
 	"fmt"

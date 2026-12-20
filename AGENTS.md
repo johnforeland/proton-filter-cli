@@ -9,13 +9,13 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 - `make build`, `make test`, `go vet ./...`, `go vet -tags live ./...`, `gofmt -l .`
 - `proton-filter-dev lint --profile test --filters-dir <dir>` checks `.sieve` files offline.
 - `make install-dev` installs this checkout as `proton-filter-dev`.
-- Tests are offline (`httptest`, go-keyring's `MockInit`). `cmd/proton-filter/live_test.go` (tag `live`) runs in CI against the test account and deletes every filter there; dry-run tests must keep the write guard and the before/after snapshot.
+- Tests are offline (`httptest`, go-keyring's `MockInit`). `internal/cli/live_test.go` (tag `live`) runs in CI against the test account and deletes every filter there; dry-run tests must keep the write guard and the before/after snapshot.
 - `make test-session` (also run by the pre-push hook) refreshes the `test` profile and sets CI secrets. Don't run it unless asked; never read or print `.env`. Keep it in the pre-push hook.
 - Every command that reaches Proton rotates the token, `--dry-run` included. Never run `copy`, `delete` or `sync` without `--dry-run` unless asked.
 
 ## Layout
 
-- `cmd/proton-filter`: commands and menu; `--profile` and `--credentials-file` on every command
+- `cmd/proton-filter`: the entry point; `internal/cli`: commands and menu, with `--profile` and `--credentials-file` on every command; `internal/protonhttp`: request headers shared by `pkg/api` and `pkg/auth`; `pkg/diff`: line diffs
 - `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA, QR login (session fork), token refresh
 - `pkg/credentials`: sessions per profile (keyring service name stays `proton-filter-cli`, so old sessions keep working); `pkg/sieve`: loading and offline lint (go-sieve pinned; `ProtonExtensions`); `pkg/syncer`: diff and apply
 
