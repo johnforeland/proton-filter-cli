@@ -99,6 +99,16 @@ func runLogin(args []string) int {
 	return saveLogin(common, creds)
 }
 
+// typedCode is the part of a QR text that a person can type instead of
+// scanning: the user code in "0:<code>:<key>:<client>". The key never shows.
+func typedCode(qr string) string {
+	parts := strings.Split(qr, ":")
+	if len(parts) != 4 || parts[1] == "" {
+		return ""
+	}
+	return parts[1]
+}
+
 // loginWithQR is a var so tests can replace the QR flow.
 var loginWithQR = auth.LoginWithQR
 
@@ -122,6 +132,9 @@ func showQR(code string) error {
 		fmt.Fprintln(os.Stderr, start+line+end)
 	}
 	fmt.Fprintln(os.Stderr)
+	if c := typedCode(code); c != "" {
+		fmt.Fprintf(os.Stderr, "Can't scan it? Enter this code on the other device: %s\n\n", c)
+	}
 	fmt.Fprintln(os.Stderr, "The code lasts 9 minutes. Ctrl+C stops.")
 	spin("Waiting for approval…")
 	return nil

@@ -1,7 +1,7 @@
-BINARY     := proton-filter-cli
+BINARY     := proton-filter
 FILTERS_DIR ?= ./examples
 
-.PHONY: build install-local test-session test clean login sync sync-dry-run list setup
+.PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run current setup
 
 ## Configure local git hooks (run once after cloning).
 setup:
@@ -13,13 +13,13 @@ test-session:
 	go run ./tools/test-session
 
 build:
-	go build -o $(BINARY) ./cmd/proton-filter-cli/
+	go build -o $(BINARY) ./cmd/proton-filter/
 
-## Install this checkout as 'proton-filter-local', next to any released
-## 'proton-filter-cli', for testing local changes.
-install-local:
-	go build -o "$$(go env GOPATH)/bin/proton-filter-local" ./cmd/proton-filter-cli/
-	@echo "Installed $$(go env GOPATH)/bin/proton-filter-local"
+## Install this checkout as 'proton-filter-dev', next to any released
+## 'proton-filter', for testing local changes.
+install-dev:
+	go build -o "$$(go env GOPATH)/bin/proton-filter-dev" ./cmd/proton-filter/
+	@echo "Installed $$(go env GOPATH)/bin/proton-filter-dev"
 
 test:
 	go test ./...
@@ -45,6 +45,6 @@ sync: build
 sync-dry-run: build
 	./$(BINARY) filter sync --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
 
-## List all filters currently on the server.
-list: build
+## Show the filters on the test account.
+current: build
 	./$(BINARY) filter current --profile $(PROFILE)
