@@ -70,7 +70,7 @@ func fixTime(t *testing.T) {
 	t.Cleanup(func() { now = old })
 }
 
-func TestSyncCloud_Screens(t *testing.T) {
+func TestSyncToProton_Screens(t *testing.T) {
 	dir := writeFilters(t, "new") // "new" is only local; "old" only in the cloud
 	f := syncAtTerminal(t)
 	fixTime(t)
@@ -81,7 +81,7 @@ func TestSyncCloud_Screens(t *testing.T) {
 		screenStep{choose: "Start sync now"},
 	)
 	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
@@ -92,14 +92,14 @@ func TestSyncCloud_Screens(t *testing.T) {
 		t.Fatalf("screens = %d, want 3", len(*seen))
 	}
 	choice := (*seen)[0]
-	if got := plain(choice.header[0]); got != "Sync local → cloud" {
+	if got := plain(choice.header[0]); got != "Sync local → Proton" {
 		t.Errorf("title = %q", got)
 	}
 	var texts []string
 	for _, r := range choice.rows {
 		texts = append(texts, plain(r.text))
 	}
-	want := []string{"Create 1 rule", "Update 0 rules", "Delete 1 rule that only exist in cloud", "", "Go to confirmation", "View details", "Cancel"}
+	want := []string{"Create 1 rule", "Update 0 rules", "Delete 1 rule that only exist in Proton", "", "Go to confirmation", "Verify with a dry-run", "", "View details", "Cancel"}
 	if !slices.Equal(texts, want) {
 		t.Errorf("rows = %q, want %q", texts, want)
 	}
@@ -107,7 +107,7 @@ func TestSyncCloud_Screens(t *testing.T) {
 		t.Errorf("checkboxes = %+v; want create and delete ticked, update disabled", choice.rows[:3])
 	}
 	confirm := plain(strings.Join((*seen)[2].header, "\n"))
-	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "backup of the existing cloud rules", filepath.Join("default", "cloud", "20261220-143005")} {
+	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "backup of the existing proton rules", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
 		if !strings.Contains(confirm, s) {
 			t.Errorf("%q is missing from the confirmation:\n%s", s, confirm)
 		}
@@ -118,26 +118,26 @@ func TestSyncCloud_Screens(t *testing.T) {
 
 	// The backup holds the cloud rules from before the sync.
 	app, _ := appDir()
-	b, err := os.ReadFile(filepath.Join(app, "backups", "default", "cloud", "20261220-143005", "old.sieve"))
+	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
 	if err != nil || string(b) != "keep;" {
 		t.Errorf("backup = %q, %v", b, err)
 	}
 }
 
-func TestSyncCloud_UntickDelete(t *testing.T) {
+func TestSyncToProton_UntickDelete(t *testing.T) {
 	dir := writeFilters(t, "new")
 	f := syncAtTerminal(t)
 	screenAnswers(t,
 		screenStep{toggle: []string{"Delete"}, choose: "Go to confirmation"},
 		screenStep{choose: "Start sync now"},
 	)
-	stdout(t, func() { runSync([]string{"--filters-dir", dir}) })
+	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir}) })
 	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
 		t.Errorf("mutations = %v, want only the create", m)
 	}
 }
 
-func TestSyncCloud_CancelAndBack(t *testing.T) {
+func TestSyncToProton_CancelAndBack(t *testing.T) {
 	dir := writeFilters(t, "new")
 	f := syncAtTerminal(t)
 	screenAnswers(t,
@@ -147,7 +147,7 @@ func TestSyncCloud_CancelAndBack(t *testing.T) {
 	)
 	skipPause = false
 	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
@@ -158,18 +158,18 @@ func TestSyncCloud_CancelAndBack(t *testing.T) {
 		t.Error("cancel would still show 'Press any key'")
 	}
 	app, _ := appDir()
-	if _, err := os.Stat(filepath.Join(app, "backups")); err == nil {
+	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
 		t.Error("a backup was made though nothing changed")
 	}
 }
 
-func TestSyncCloud_Flags(t *testing.T) {
+func TestSyncToProton_Flags(t *testing.T) {
 	dir := writeFilters(t, "new")
 
 	f := syncAtTerminal(t)
 	screenAnswers(t) // no screens
 	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir, "--no-delete", "--no-confirm"}); exit != 0 {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-delete", "--no-confirm"}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
@@ -179,7 +179,7 @@ func TestSyncCloud_Flags(t *testing.T) {
 
 	f = syncAtTerminal(t)
 	seen := screenAnswers(t, screenStep{choose: "Cancel"})
-	stdout(t, func() { runSync([]string{"--filters-dir", dir, "--no-create"}) })
+	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-create"}) })
 	if rows := (*seen)[0].rows; rows[0].on || !rows[2].on {
 		t.Errorf("--no-create: create ticked = %v, delete ticked = %v", rows[0].on, rows[2].on)
 	}
@@ -187,7 +187,7 @@ func TestSyncCloud_Flags(t *testing.T) {
 	f = syncAtTerminal(t)
 	interactive = func() bool { return false }
 	stdout(t, func() {
-		if exit := runSync([]string{"--filters-dir", dir}); exit != 1 {
+		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 1 {
 			t.Errorf("no terminal: exit = %d, want 1", exit)
 		}
 	})
@@ -196,7 +196,7 @@ func TestSyncCloud_Flags(t *testing.T) {
 	}
 }
 
-func TestSyncLocal_Screens(t *testing.T) {
+func TestSyncToLocal_Screens(t *testing.T) {
 	signedIn(t)
 	atTerminal(t)
 	fixTime(t)
@@ -206,11 +206,11 @@ func TestSyncLocal_Screens(t *testing.T) {
 		screenStep{choose: "Start sync now"},
 	)
 	stdout(t, func() {
-		if exit := runSyncLocal([]string{"--filters-dir", dir}); exit != 0 {
+		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	if got := plain((*seen)[0].header[0]); got != "Sync cloud → local" {
+	if got := plain((*seen)[0].header[0]); got != "Sync Proton → local" {
 		t.Errorf("title = %q", got)
 	}
 	if got := plain((*seen)[0].rows[2].text); got != "Delete 1 rule that only exist locally" {
@@ -220,7 +220,7 @@ func TestSyncLocal_Screens(t *testing.T) {
 		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
 	app, _ := appDir()
-	backup := contents(t, filepath.Join(app, "backups", "default", "local", "20261220-143005"))
+	backup := contents(t, filepath.Join(app, "default", "backups", "local", "20261220T143005Z"))
 	if backup["old"] != "stop;" || backup["mine"] != "stop;" {
 		t.Errorf("backup = %q, want both local files as they were", backup)
 	}
@@ -228,7 +228,7 @@ func TestSyncLocal_Screens(t *testing.T) {
 
 func TestSync_DetailsTable(t *testing.T) {
 	colour = false
-	p := &syncPlan{toCloud: true,
+	p := &syncPlan{toProton: true,
 		creates: []item{{"a", "x", ""}, {"b", "x", ""}},
 		updates: []item{{"c", "x\ny", "x"}},
 	}
@@ -246,12 +246,12 @@ func TestSync_DetailsTable(t *testing.T) {
 func TestBackups_KeepsTheNewest(t *testing.T) {
 	root := t.TempDir()
 	for i, stamp := range []string{"20261201-000000", "20261202-000000", "20261203-000000"} {
-		dir := filepath.Join(root, "default", "cloud", stamp)
-		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}); err != nil {
+		dir := filepath.Join(root, "proton", stamp)
+		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, event{Event: "sync"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	entries, _ := os.ReadDir(filepath.Join(root, "default", "cloud"))
+	entries, _ := os.ReadDir(filepath.Join(root, "proton"))
 	var got []string
 	for _, e := range entries {
 		got = append(got, e.Name())
@@ -259,8 +259,8 @@ func TestBackups_KeepsTheNewest(t *testing.T) {
 	if want := []string{"20261202-000000", "20261203-000000"}; !slices.Equal(got, want) {
 		t.Errorf("backups = %v, want %v", got, want)
 	}
-	if backupDir(settings{BackupDir: root, BackupsKept: 0}, "default", "cloud") != "" {
-		t.Error("backups-kept 0 still makes backups")
+	if _, err := os.Stat(filepath.Join(root, "proton", "20261203-000000", "event.json")); err != nil {
+		t.Errorf("no event.json in a backup: %v", err)
 	}
 }
 
@@ -271,13 +271,13 @@ func TestSettings(t *testing.T) {
 		if exit := runSettings([]string{"backups-kept", "3"}); exit != 0 {
 			t.Errorf("set: exit = %d", exit)
 		}
-		for _, bad := range [][]string{{"backups-kept", "-1"}, {"backups-kept", "x"}, {"colour", "red"}, {"backup-path", " "}, {"one"}} {
+		for _, bad := range [][]string{{"backups-kept", "0"}, {"backups-kept", "-1"}, {"backups-kept", "x"}, {"colour", "red"}, {"backup-path", " "}, {"one"}} {
 			if exit := runSettings(bad); exit != 1 {
 				t.Errorf("%v: exit = %d, want 1", bad, exit)
 			}
 		}
 	})
-	s, err := loadSettings()
+	s, err := loadSettings("default")
 	if err != nil || s.BackupsKept != 3 || !strings.HasSuffix(s.BackupDir, "backups") {
 		t.Errorf("settings = %+v, %v", s, err)
 	}

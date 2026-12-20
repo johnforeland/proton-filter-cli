@@ -39,11 +39,11 @@ login: build
 
 ## Make the test account match FILTERS_DIR (asks first).
 sync: build
-	./$(BINARY) sync cloud --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync --from local --to proton --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
 
 ## Preview changes without applying them.
 sync-dry-run: build
-	./$(BINARY) sync cloud --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync --from local --to proton --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
 
 ## Compare the test account's filters with FILTERS_DIR.
 list: build

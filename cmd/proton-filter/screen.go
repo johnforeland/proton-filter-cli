@@ -112,9 +112,11 @@ type row struct {
 	toggle   bool
 	on       bool
 	disabled bool // can't be chosen or ticked
+	title    bool // a group title: flush left, never chosen
+	focus    bool // the cursor starts here
 }
 
-func (r row) selectable() bool { return r.text != "" && !r.disabled }
+func (r row) selectable() bool { return r.text != "" && !r.disabled && !r.title }
 
 // showScreen shows header lines and rows, and returns the action chosen
 // (its index) with the checkboxes as the person left them; ok is false if
@@ -131,7 +133,8 @@ var showScreen = func(header []string, rows []row) (int, []row, bool) {
 
 // screen runs showScreen on in and out. The terminal must be in raw mode.
 // Arrow keys (or j/k) move, Space or Enter ticks a checkbox, Enter chooses
-// an action, and Esc, q or Ctrl+C goes back.
+// an action, and Esc, q or Ctrl+C goes back. With no header there is no key
+// hint either, so a menu is only its rows.
 func screen(in io.Reader, out io.Writer, header []string, rows []row) (int, []row, bool) {
 	rows = append([]row(nil), rows...)
 	sel := -1
@@ -144,7 +147,15 @@ func screen(in io.Reader, out io.Writer, header []string, rows []row) (int, []ro
 		}
 	}
 	move(1)
-	height := len(header) + 1 + len(rows)
+	for i, r := range rows {
+		if r.focus && r.selectable() {
+			sel = i
+		}
+	}
+	height := len(rows)
+	if len(header) > 0 {
+		height += len(header) + 1
+	}
 	draw := func(first bool) {
 		if !first {
 			fmt.Fprintf(out, "\x1b[%dA", height)
@@ -153,8 +164,14 @@ func screen(in io.Reader, out io.Writer, header []string, rows []row) (int, []ro
 		for _, h := range header {
 			fmt.Fprintf(out, "%s\r\n", h)
 		}
-		fmt.Fprint(out, "\x1b[2m(↑/↓ to move, space to tick, enter to choose, esc to go back)\x1b[0m\r\n")
+		if len(header) > 0 {
+			fmt.Fprint(out, "\x1b[2m(↑/↓ to move, space to tick, enter to choose, esc to go back)\x1b[0m\r\n")
+		}
 		for i, r := range rows {
+			if r.title {
+				fmt.Fprintf(out, "%s\r\n", r.text)
+				continue
+			}
 			text := r.text
 			if r.toggle {
 				box := "[ ]"

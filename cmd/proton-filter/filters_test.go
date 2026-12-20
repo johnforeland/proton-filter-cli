@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -100,71 +99,13 @@ func TestList_Table(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit = %d", exit)
 	}
-	for _, want := range []string{"Name", "Status", "Diff", "│", "only local", "differs", "+1 -0", "+ stop;"} {
+	for _, want := range []string{"Name", "Status", "Diff", "│", "only local", "differs", "+1 -0", "+stop;"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing from\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "ID") {
 		t.Errorf("the table still shows IDs:\n%s", out)
-	}
-}
-
-func TestFetch(t *testing.T) {
-	signedIn(t)
-
-	stdout(t, func() {
-		if exit := runFetch([]string{"--filters-dir", t.TempDir()}); exit != 1 {
-			t.Errorf("no names, no terminal: exit = %d, want 1", exit)
-		}
-		save(t, credentials.Keyring{}, "default", "uid", "token")
-		if exit := runFetch([]string{"--filters-dir", t.TempDir(), "nope"}); exit != 1 {
-			t.Errorf("unknown name: exit = %d, want 1", exit)
-		}
-	})
-
-	// A new file is written without asking, even into a missing folder.
-	dir := filepath.Join(t.TempDir(), "filters")
-	stdout(t, func() {
-		if exit := runFetch([]string{"--filters-dir", dir, "old"}); exit != 0 {
-			t.Errorf("new file: exit = %d", exit)
-		}
-	})
-	if got := contents(t, dir)["old"]; got != "keep;\n" {
-		t.Errorf("new file: old.sieve = %q", got)
-	}
-
-	// An overwrite asks first.
-	dir = dirWith(t, map[string]string{"old": "stop;"})
-	stdout(t, func() {
-		if exit := runFetch([]string{"--filters-dir", dir, "old"}); exit != 1 {
-			t.Errorf("overwrite without terminal: exit = %d, want 1", exit)
-		}
-	})
-	if got := contents(t, dir)["old"]; got != "stop;" {
-		t.Errorf("overwrite without --no-confirm: old.sieve = %q", got)
-	}
-
-	// In a terminal, pick from the list; the differing filter is red.
-	atTerminal(t)
-	var shown []string
-	oldMany := chooseMany
-	t.Cleanup(func() { chooseMany = oldMany })
-	chooseMany = func(_ string, items []string) ([]int, bool) {
-		shown = items
-		return []int{0}, true
-	}
-	answer(t, "Write files")
-	stdout(t, func() {
-		if exit := runFetch([]string{"--filters-dir", dir}); exit != 0 {
-			t.Errorf("picked: exit = %d", exit)
-		}
-	})
-	if len(shown) != 1 || !strings.Contains(shown[0], "\x1b[31m") || !strings.Contains(shown[0], "differs locally") {
-		t.Errorf("list = %q, want old in red", shown)
-	}
-	if got := contents(t, dir)["old"]; got != "keep;\n" {
-		t.Errorf("picked: old.sieve = %q", got)
 	}
 }
 
@@ -179,64 +120,33 @@ func TestFileName(t *testing.T) {
 	}
 }
 
-func TestPick_SkipsGaps(t *testing.T) {
-	items := []string{"a", "", "b"}
-	for _, tt := range []struct {
-		keys keys
-		want int
-	}{
-		{keys{"\x1b[B", "\r"}, 2},
-		{keys{"\x1b[A", "\r"}, 2},
-		{keys{"\x1b[B", "\x1b[B", "\r"}, 0},
+func TestUnifiedDiff(t *testing.T) {
+	colour = false
+	local := "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nLOCAL\nm"
+	remote := "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nPROTON\nm"
+	got := strings.Join(unifiedDiff("spam", local, remote), "\n")
+	for _, want := range []string{
+		"diff --git a/proton/spam.sieve b/local/spam.sieve",
+		"--- a/proton/spam.sieve", "+++ b/local/spam.sieve",
+		"@@ -10,5 +10,5 @@", "-PROTON", "+LOCAL", " k",
 	} {
-		got, ok := pick(&tt.keys, &bytes.Buffer{}, "title", items)
-		if !ok || got != tt.want {
-			t.Errorf("pick = %d, %v; want %d", got, ok, tt.want)
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing from\n%s", want, got)
 		}
 	}
-}
-
-func TestPickMany(t *testing.T) {
-	items := []string{"a", "b", "c"}
-	for _, tt := range []struct {
-		name string
-		keys keys
-		want []int
-		ok   bool
-	}{
-		{"tick two", keys{" ", "\x1b[B", "\x1b[B", " ", "\r"}, []int{0, 2}, true},
-		{"untick", keys{" ", " ", "\r"}, nil, true},
-		{"a ticks all", keys{"a", "\r"}, []int{0, 1, 2}, true},
-		{"a twice clears", keys{"a", "a", "\r"}, nil, true},
-		{"esc stops", keys{" ", "\x1b"}, nil, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := pickMany(&tt.keys, &bytes.Buffer{}, "title", items)
-			if ok != tt.ok || !slices.Equal(got, tt.want) {
-				t.Errorf("pickMany = %v, %v; want %v, %v", got, ok, tt.want, tt.ok)
-			}
-		})
-	}
-}
-
-func TestFetch_StoppingGoesStraightBack(t *testing.T) {
-	signedIn(t)
-	atTerminal(t)
-	dir := dirWith(t, map[string]string{"old": "stop;"})
-	chooseManyOld := chooseMany
-	t.Cleanup(func() { chooseMany = chooseManyOld })
-	chooseMany = func(string, []string) ([]int, bool) { return nil, false }
-	skipPause = false
-	stdout(t, func() { runFetch([]string{"--filters-dir", dir}) })
-	if !skipPause {
-		t.Error("stopping the list still shows 'Press any key'")
+	if strings.Contains(got, "\n a\n") {
+		t.Errorf("lines far from a change are shown:\n%s", got)
 	}
 
-	signedIn(t)
-	skipPause = false
-	answer(t, "Stop")
-	stdout(t, func() { runFetch([]string{"--filters-dir", dir, "old"}) })
-	if !skipPause {
-		t.Error("stopping the question still shows 'Press any key'")
+	// Two far-apart changes make two hunks; a missing side is /dev/null.
+	two := strings.Join(unifiedDiff("x", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nX", "A\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nB"), "\n")
+	if n := strings.Count(two, "@@ -"); n != 2 {
+		t.Errorf("hunks = %d, want 2:\n%s", n, two)
+	}
+	if got := strings.Join(unifiedDiff("new", "keep;", ""), "\n"); !strings.Contains(got, "--- /dev/null") || !strings.Contains(got, "+keep;") {
+		t.Errorf("new file:\n%s", got)
+	}
+	if got := strings.Join(unifiedDiff("same", "a", "a\n"), "\n"); !strings.Contains(got, "No differences.") {
+		t.Errorf("same:\n%s", got)
 	}
 }

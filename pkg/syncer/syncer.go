@@ -46,6 +46,9 @@ type Options struct {
 	NoCreate bool
 	// NoUpdate leaves filters whose script differs as they are.
 	NoUpdate bool
+	// AllowEmpty lets Delete run with no local filters, which deletes every
+	// filter on the server. Without it, that is refused with ErrNothingToKeep.
+	AllowEmpty bool
 }
 
 // Change records a single filter operation, planned or applied.
@@ -93,7 +96,7 @@ type FilterClient interface {
 // if a script is invalid or if two server filters share a name. Failures while
 // applying changes are collected in the Result instead.
 func Sync(local map[string]string, client FilterClient, opts Options) (*Result, error) {
-	if opts.Delete && !opts.UpdateOnly && len(local) == 0 {
+	if opts.Delete && !opts.UpdateOnly && !opts.AllowEmpty && len(local) == 0 {
 		return nil, ErrNothingToKeep
 	}
 

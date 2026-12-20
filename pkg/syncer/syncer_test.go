@@ -531,3 +531,19 @@ func TestSync_NoCreateNoUpdate(t *testing.T) {
 		t.Errorf("changes = %v, want %v", got, want)
 	}
 }
+
+func TestSync_AllowEmpty(t *testing.T) {
+	mc := &mockClient{filters: []api.Filter{{ID: "1", Name: "a", Sieve: "keep;"}, {ID: "2", Name: "b", Sieve: "keep;"}}}
+	if _, err := Sync(map[string]string{}, mc, Options{Delete: true}); !errors.Is(err, ErrNothingToKeep) {
+		t.Fatalf("default: err = %v, want ErrNothingToKeep", err)
+	}
+	if len(mc.deletedIDs) != 0 {
+		t.Fatalf("refused sync deleted %v", mc.deletedIDs)
+	}
+	if _, err := Sync(map[string]string{}, mc, Options{Delete: true, AllowEmpty: true}); err != nil {
+		t.Fatalf("AllowEmpty: %v", err)
+	}
+	if fmt.Sprint(mc.deletedIDs) != "[1 2]" && fmt.Sprint(mc.deletedIDs) != "[2 1]" {
+		t.Errorf("deleted %v, want both", mc.deletedIDs)
+	}
+}

@@ -26,6 +26,8 @@ type fakeAPI struct {
 	rejectAccess string
 	// onList runs on each filter list, to inspect state mid-command.
 	onList func()
+	// empty serves no filters at all.
+	empty bool
 }
 
 func (f *fakeAPI) mutations() []string {
@@ -82,6 +84,10 @@ func setup(t *testing.T, f *fakeAPI) {
 		} else {
 			f.calls = append(f.calls, r.Method)
 		}
+		if f.empty {
+			_, _ = w.Write([]byte(`{"Code":1000,"Filters":[],"Filter":{"ID":"2"}}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":1,"Sieve":"keep;"}],"Filter":{"ID":"2"}}`))
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/check", func(w http.ResponseWriter, _ *http.Request) {
@@ -107,6 +113,11 @@ func setup(t *testing.T, f *fakeAPI) {
 	previousApp := appDir
 	appDir = func() (string, error) { return app, nil }
 	t.Cleanup(func() { appDir = previousApp })
+
+	// Nothing waits for a key press in tests.
+	previousWait := waitForKey
+	waitForKey = func() {}
+	t.Cleanup(func() { waitForKey = previousWait })
 
 	keyring.MockInit()
 	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD", "PROTON_CREDENTIALS_FILE"} {
@@ -177,7 +188,7 @@ func TestSync_SavesRotatedTokenFirst(t *testing.T) {
 			t.Errorf("listing filters while the profile still holds %q", got)
 		}
 	}
-	if exit := runSync([]string{"--dry-run", "--filters-dir", writeFilters(t, "new")}); exit != 0 {
+	if exit := runSync([]string{"--to", "proton", "--dry-run", "--filters-dir", writeFilters(t, "new")}); exit != 0 {
 		t.Fatalf("exit = %d", exit)
 	}
 }
@@ -195,7 +206,7 @@ func TestSync_StopsWhenSavingFails(t *testing.T) {
 	newKeyring = func() credentials.Store { return failingStore{credentials.Keyring{}} }
 	t.Cleanup(func() { newKeyring = previous })
 
-	if exit := runSync([]string{"--filters-dir", writeFilters(t, "new")}); exit != 1 {
+	if exit := runSync([]string{"--to", "proton", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
 	if !slices.Equal(f.calls, []string{"refresh token"}) {
@@ -207,7 +218,7 @@ func TestSync_NoSessionForProfile(t *testing.T) {
 	f := &fakeAPI{}
 	setup(t, f)
 	save(t, credentials.Keyring{}, "default", "real", "token")
-	if exit := runSync([]string{"--profile", "test", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
+	if exit := runSync([]string{"--to", "proton", "--profile", "test", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
 	if len(f.calls) != 0 {
@@ -315,14 +326,14 @@ func TestRunSync(t *testing.T) {
 		{name: "no terminal and no --no-confirm changes nothing", files: []string{"new"}, wantExit: 1, wantRefreshes: 1},
 		{name: "--no-confirm deletes first, then creates", files: []string{"new"}, args: []string{"--no-confirm"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
 		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--dry-run"}, wantRefreshes: 1},
-		{name: "an empty folder uses no token", args: []string{"--no-confirm"}, wantExit: 1},
+		{name: "an empty folder warns and deletes everything, after a backup", args: []string{"--no-confirm"}, wantMutations: []string{"DELETE"}, wantRefreshes: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeAPI{validRefresh: "token"}
 			setup(t, f)
 			save(t, credentials.Keyring{}, "default", "uid", "token")
-			if exit := runSync(append(tt.args, "--filters-dir", writeFilters(t, tt.files...))); exit != tt.wantExit {
+			if exit := runSync(append(append([]string{"--to", "proton"}, tt.args...), "--filters-dir", writeFilters(t, tt.files...))); exit != tt.wantExit {
 				t.Errorf("exit = %d, want %d", exit, tt.wantExit)
 			}
 			if got := f.mutations(); !slices.Equal(got, tt.wantMutations) {
@@ -380,14 +391,14 @@ func TestSync_ChecksBeforeLoggingIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if exit := runSync([]string{"--dry-run", "--filters-dir", dir}); exit != 1 {
+	if exit := runSync([]string{"--to", "proton", "--dry-run", "--filters-dir", dir}); exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("calls = %v, want none", f.calls)
 	}
 
-	if exit := runSync([]string{"--dry-run", "--skip-lint", "--filters-dir", dir}); exit != 0 {
+	if exit := runSync([]string{"--to", "proton", "--dry-run", "--skip-lint", "--filters-dir", dir}); exit != 0 {
 		t.Errorf("--skip-lint: exit = %d, want 0", exit)
 	}
 	if len(f.refreshes()) != 1 {

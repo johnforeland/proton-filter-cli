@@ -20,28 +20,44 @@ type item struct {
 
 // syncPlan is what a sync in one direction would do.
 type syncPlan struct {
-	toCloud                   bool
+	toProton                  bool
 	creates, updates, deletes []item
+	wipe                      bool // the source side has nothing, so everything on the other goes
 }
 
 func (p *syncPlan) empty() bool {
 	return len(p.creates)+len(p.updates)+len(p.deletes) == 0
 }
 
-// title is "Sync local → cloud" or "Sync cloud → local".
+// title is "Sync local → Proton" or "Sync Proton → local".
 func (p *syncPlan) title() string {
-	if p.toCloud {
-		return "Sync local → cloud"
+	if p.toProton {
+		return "Sync local → Proton"
 	}
-	return "Sync cloud → local"
+	return "Sync Proton → local"
 }
 
-// dest names the side that changes, as "cloud" or "local".
+// dest names the side that changes, as "proton" or "local".
 func (p *syncPlan) dest() string {
-	if p.toCloud {
-		return "cloud"
+	if p.toProton {
+		return "proton"
 	}
 	return "local"
+}
+
+// filtered is the plan with the kinds of change that aren't wanted left out.
+func (p *syncPlan) filtered(want choices) *syncPlan {
+	q := &syncPlan{toProton: p.toProton, wipe: p.wipe}
+	if want.create {
+		q.creates = p.creates
+	}
+	if want.update {
+		q.updates = p.updates
+	}
+	if want.delete {
+		q.deletes = p.deletes
+	}
+	return q
 }
 
 func rules(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "rule", "rules")) }
@@ -79,48 +95,85 @@ func (p *syncPlan) details() string {
 // choices are which kinds of change to make.
 type choices struct{ create, update, delete bool }
 
-// ---- commands ----
+// ---- directions ----
 
-func runSync(args []string) int      { return syncDirection(true, args) }
-func runSyncLocal(args []string) int { return syncDirection(false, args) }
+// sideNames are the two places filters live.
+const (
+	sideLocal  = "local"
+	sideProton = "proton"
+)
 
-// syncDirection makes one side match the other: the cloud (Proton Mail)
-// match the local files when toCloud, or the other way round.
-func syncDirection(toCloud bool, args []string) int {
-	name := "sync local"
-	if toCloud {
-		name = "sync cloud"
+// direction reads --from and --to. Giving one is enough; the other is the
+// remaining side. Neither given returns "", "".
+func direction(from, to string) (src, dst string, err error) {
+	for _, v := range []string{from, to} {
+		if v != "" && v != sideLocal && v != sideProton {
+			return "", "", fmt.Errorf("%q is not a side; use local or proton", v)
+		}
 	}
-	fs, common := newFlagSet(name)
+	other := func(s string) string {
+		if s == sideLocal {
+			return sideProton
+		}
+		return sideLocal
+	}
+	switch {
+	case from == "" && to == "":
+		return "", "", nil
+	case from == "":
+		from = other(to)
+	case to == "":
+		to = other(from)
+	}
+	if from == to {
+		return "", "", fmt.Errorf("--from and --to are both %s; they must be different sides", from)
+	}
+	return from, to, nil
+}
+
+// ---- command ----
+
+func runSync(args []string) int {
+	fs, common := newFlagSet("sync")
+	from := fs.String("from", "", "Copy from `side`: local or proton")
+	to := fs.String("to", "", "Change `side`: local or proton")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
-	filtersDir := fs.String("filters-dir", "./filters", "Local .sieve files are in `dir`")
-	noCreate := fs.Bool("no-create", false, "Don't create rules that only exist on the other side")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	noCreate := fs.Bool("no-create", false, "Don't create rules that only exist on the source side")
 	noUpdate := fs.Bool("no-update", false, "Don't update rules that differ")
 	noDelete := fs.Bool("no-delete", false, "Don't delete rules that only exist on the side being changed")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask; make the changes the flags allow")
-	skipCheck := false
-	if toCloud {
-		fs.BoolVar(&skipCheck, "skip-lint", false, "Skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
-	}
+	skipCheck := fs.Bool("skip-lint", false, "With --to proton: skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	set, err := loadSettings()
+	src, dst, err := direction(*from, *to)
+	if err == nil && src == "" {
+		err = fmt.Errorf("choose a direction: --from local --to proton, or --from proton --to local")
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	_ = src
+	toProton := dst == sideProton
+
+	set, err := loadSettings(common.account())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
 		return 1
 	}
-
-	// Everything local is checked before the session token is spent.
-	local, ok := loadLocal(*filtersDir, !toCloud)
+	dir, ok := resolveDir(*filtersDir, common.account())
 	if !ok {
 		return 1
 	}
-	if toCloud && len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: %v in %q\n", syncer.ErrNothingToKeep, *filtersDir)
+
+	// Everything local is checked before the session token is spent.
+	local, ok := loadLocal(dir, !toProton)
+	if !ok {
 		return 1
 	}
-	if toCloud && !skipCheck && !checkScripts(*filtersDir, local) {
+	if toProton && !*skipCheck && !checkScripts(dir, local) {
 		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
 		return 1
 	}
@@ -132,39 +185,36 @@ func syncDirection(toCloud bool, args []string) int {
 	if !ok {
 		return 1
 	}
-	if !toCloud && len(remote) == 0 {
-		fmt.Fprintf(os.Stderr, "error: there are no filters on Proton Mail, so sync local would delete every file in %q\n", *filtersDir)
-		return 1
-	}
 
 	var plan *syncPlan
-	if toCloud {
+	if toProton {
 		spin("Checking scripts with Proton Mail…")
-		plan, err = planToCloud(local, client)
+		plan, err = planToProton(local, client)
 		stopSpinner()
 	} else {
 		plan, err = planToLocal(local, remote)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %s failed: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
 		return 1
 	}
 	if plan.empty() {
 		fmt.Println("Already in sync.")
 		return 0
 	}
+	plan.wipe = len(local) == 0 && toProton || len(remote) == 0 && !toProton
 
 	want := choices{create: !*noCreate, update: !*noUpdate, delete: !*noDelete}
 	if *dryRun {
 		fmt.Println(heading(plan.title()) + dim("  (dry run, nothing changed)"))
-		fmt.Print(plan.details())
+		fmt.Print(plan.filtered(want).details())
+		if w := plan.filtered(want).warning(); w != "" {
+			fmt.Println(w)
+		}
+		fmt.Println(backupLine(plan.dest(), backupDir(set, plan.dest())))
 		return 0
 	}
-	profile := common.profile
-	if os.Getenv("PROTON_ACCESS_TOKEN") != "" {
-		profile = "access-token"
-	}
-	backup := backupDir(set, profile, plan.dest())
+	backup := backupDir(set, plan.dest())
 
 	if !*noConfirm {
 		if !interactive() {
@@ -182,40 +232,44 @@ func syncDirection(toCloud bool, args []string) int {
 		fmt.Println("Nothing chosen, so nothing was changed.")
 		return 0
 	}
+	if *noConfirm {
+		if w := plan.filtered(want).warning(); w != "" {
+			fmt.Fprintln(os.Stderr, w)
+		}
+		fmt.Fprintln(os.Stderr, backupLine(plan.dest(), backup))
+	}
 
 	// Back up the side that changes, and stop if that fails.
 	before := local
-	if toCloud {
+	if toProton {
 		before = map[string]string{}
 		for n, f := range remote {
 			before[n] = f.Sieve
 		}
 	}
-	if err := writeBackup(backup, set.BackupsKept, before); err != nil {
+	if err := writeBackup(backup, set.BackupsKept, before, plan.filtered(want).event(common.account(), dir)); err != nil {
 		fmt.Fprintf(os.Stderr, "error: backing up the %s rules failed, so nothing was changed: %v\n", plan.dest(), err)
 		return 1
 	}
 
 	var exit int
-	if toCloud {
-		exit = applyToCloud(local, client, want)
+	if toProton {
+		exit = applyToProton(local, client, want)
 	} else {
-		exit = applyToLocal(plan, *filtersDir, want)
+		exit = applyToLocal(plan, dir, want)
 	}
-	if backup != "" {
-		fmt.Println(dim("Backup of the previous " + plan.dest() + " rules: " + backup))
-	}
+	backedUp(map[string]string{plan.dest(): backup})
 	return exit
 }
 
-// planToCloud plans with the syncer, which also has Proton check every new
+// planToProton plans with the syncer, which also has Proton check every new
 // or changed script.
-func planToCloud(local map[string]string, client syncer.FilterClient) (*syncPlan, error) {
-	result, err := syncer.Sync(local, client, syncer.Options{DryRun: true, Delete: true})
+func planToProton(local map[string]string, client syncer.FilterClient) (*syncPlan, error) {
+	result, err := syncer.Sync(local, client, syncer.Options{DryRun: true, Delete: true, AllowEmpty: true})
 	if err != nil {
 		return nil, err
 	}
-	p := &syncPlan{toCloud: true}
+	p := &syncPlan{toProton: true}
 	for _, c := range result.Changes {
 		it := item{c.Name, c.Local, c.Remote}
 		switch c.Action {
@@ -252,9 +306,9 @@ func planToLocal(local map[string]string, remote map[string]api.Filter) (*syncPl
 	return p, nil
 }
 
-func applyToCloud(local map[string]string, client syncer.FilterClient, want choices) int {
+func applyToProton(local map[string]string, client syncer.FilterClient, want choices) int {
 	spin("Changing filters on Proton Mail…")
-	result, err := syncer.Sync(local, client, syncer.Options{Delete: want.delete, NoCreate: !want.create, NoUpdate: !want.update})
+	result, err := syncer.Sync(local, client, syncer.Options{Delete: want.delete, NoCreate: !want.create, NoUpdate: !want.update, AllowEmpty: true})
 	stopSpinner()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
@@ -313,8 +367,8 @@ func applyToLocal(p *syncPlan, dir string, want choices) int {
 // askSync shows the choice screen, then the confirmation. It returns the
 // changes to make, and false if the person cancelled.
 func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
-	where := "in cloud"
-	if !p.toCloud {
+	where := "in Proton"
+	if !p.toProton {
 		where = "locally"
 	}
 	kinds := []struct {
@@ -327,6 +381,9 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		{p.updates, &want.update, "Update " + rules(len(p.updates)), updateColour},
 		{p.deletes, &want.delete, "Delete " + rules(len(p.deletes)) + " that only exist " + where, deleteColour},
 	}
+	const (
+		goOn, dryRun, details, cancel = 4, 5, 7, 8
+	)
 	for {
 		var rows []row
 		for _, k := range kinds {
@@ -336,17 +393,35 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 			}
 			rows = append(rows, r)
 		}
-		rows = append(rows, row{}, row{text: "Go to confirmation"}, row{text: "View details"}, row{text: "Cancel"})
+		rows = append(rows, row{}, row{text: "Go to confirmation"}, row{text: "Verify with a dry-run"}, row{}, row{text: "View details"}, row{text: "Cancel"})
 
-		i, after, ok := showScreen([]string{heading(p.title()), ""}, rows)
+		header := []string{heading(p.title()), ""}
+		if w := p.filtered(want).warning(); w != "" {
+			header = append(header, w, "")
+		}
+		header = append(header, dim("A backup of the "+p.dest()+" rules is made first, so any change is easy to revert."), "")
+		i, after, ok := showScreen(header, rows)
 		for j, k := range kinds {
 			*k.on = after[j].on
 		}
 		switch {
-		case !ok || i == 6:
+		case !ok || i == cancel:
 			return want, false
-		case i == 5:
+		case i == details:
 			fmt.Fprint(os.Stderr, p.details()+"\n")
+			continue
+		case i == dryRun:
+			fmt.Fprintln(os.Stderr, heading(p.title())+dim("  (dry run, nothing changed)"))
+			fmt.Fprint(os.Stderr, p.filtered(want).details())
+			if w := p.filtered(want).warning(); w != "" {
+				fmt.Fprintln(os.Stderr, w)
+			}
+			fmt.Fprintln(os.Stderr, backupLine(p.dest(), backup))
+			fmt.Fprintln(os.Stderr)
+			waitForKey()
+			fmt.Fprintln(os.Stderr)
+			continue
+		case i != goOn:
 			continue
 		}
 		if !want.create && !want.update && !want.delete {
@@ -378,12 +453,10 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 		header = append(header, line("-", "Delete", p.deletes, deleteColour))
 	}
 	header = append(header, "")
-	if backup == "" {
-		header = append(header, dim("No backup will be made: backups are off in settings."))
-	} else {
-		header = append(header, "A backup of the existing "+p.dest()+" rules will be stored at", backup,
-			dim("(path and number of backups kept can be changed in settings)"))
+	if w := p.filtered(want).warning(); w != "" {
+		header = append(header, w, "")
 	}
+	header = append(header, backupNote(p.dest(), backup)...)
 	header = append(header, "")
 	i, _, ok := showScreen(header, []row{{text: "Start sync now"}, {text: "Back"}})
 	return ok && i == 0
