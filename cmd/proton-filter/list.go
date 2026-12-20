@@ -75,7 +75,7 @@ func runList(args []string) int {
 	}
 	names := b.names()
 	if len(names) == 0 {
-		fmt.Println("No filters on Proton Mail or in " + dir + ".")
+		fmt.Println("No filters on Proton Mail or in " + tilde(dir) + ".")
 		return 0
 	}
 
@@ -133,7 +133,7 @@ func runList(args []string) int {
 			{text: l.diff, kind: cellText},
 		})
 	}
-	header := []string{"", heading("Filters"), dim("Choose a filter to see how its two versions differ. + only local, - only on Proton Mail."), ""}
+	header := []string{heading("Filters"), dim("Choose a filter to see how its two versions differ. + only local, - only on Proton Mail."), ""}
 	at := gridPos{}
 	for {
 		ev, _, ok := showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []row{{text: "Back"}}, at)

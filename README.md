@@ -84,6 +84,8 @@ Run `proton-filter` with no arguments to pick a command from a menu instead:
 [general]
   login             Sign in and save the session
   settings          Show or change settings
+  init              Choose where filters and backups are stored
+  profile           Switch profile (now: default)
 
   quit
 ```
@@ -105,6 +107,7 @@ proton-filter <command> [subcommand] [flags]
 | `delete` | Delete chosen filters locally, from Proton Mail, or both |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
+| `init` | Choose where filters and backups are stored, and move existing profiles |
 
 Each file's name, without `.sieve`, is the filter's name in Proton Mail. Commands read the folder in the `filters-path` setting unless you pass `--filters-dir <dir>`; see [Settings](#settings). `proton-filter <command> --help` shows every flag.
 
@@ -224,23 +227,48 @@ proton-filter settings backup-path ~/proton-backups
 
 | Setting | Default | Description |
 |---|---|---|
-| `filters-path` | `<profile folder>/filters` | Where the `.sieve` files are; `--filters-dir` overrides it |
-| `backup-path` | `<profile folder>/backups` | Where backups are saved before changes |
+| `filters-path` | `filters` in the profile's folder | Where the `.sieve` files are; `--filters-dir` overrides it |
+| `backup-path` | `backups` in the profile's folder | Where backups are saved before changes |
 | `backups-kept` | `10` | How many backups to keep per side (at least 1) |
 
-Each profile has its own folder in the app's data folder (`~/Library/Application Support/proton-filter` on macOS, `~/.config/proton-filter` on Linux), so different accounts have separate settings, filters and backups. Without `--profile` the profile is `default`.
+Each profile has its own settings, filters and backups, so different accounts stay apart. Without `--profile` the profile is `default`. `proton-filter settings --profile work filters-path ~/work-filters` changes one profile's settings.
+
+`settings.json` sits next to the profile's filters, and the two folders in it are stored **relative** to it, so the file can be committed.
+
+### Init
+
+```bash
+proton-filter init                                # choose in a terminal
+proton-filter init --app                          # the app folder
+proton-filter init --profiles-in ~/proton         # a folder with one folder per profile
+proton-filter init --default-in ./filters-repo    # just the default profile, in one folder
+```
+
+`init` asks where filters and backups are stored, and runs by itself the first time the menu opens in a terminal. You can run it again any time, from the menu too (under **settings**).
+
+- **App folder** (`~/Library/Application Support/proton-filter` on macOS, `~/.config/proton-filter` on Linux): `<app>/<profile>/{filters,backups,settings.json}`. Nothing else to choose.
+- **Custom folder**, relative or absolute (folders are suggested as you type). Then choose:
+  - **Multiple profiles**: `<folder>/<profile>/{filters,backups,settings.json}`
+  - **Single profile**: `<folder>/{filters,backups,settings.json}`, the default profile only
+
+Paths are shown as `~/…` for your home folder.
+
+**`init` never moves anything.** When the place changes, it prints where your files from before still are, and the command that goes back, for example:
 
 ```
-proton-filter/
-  default/
-    settings.json
-    filters/
-    backups/
-  work/            (after --profile work)
-    …
+Nothing was moved. Your filters and backups from before are still in:
+  ~/Library/Application Support/proton-filter
+Move or copy them into the new place if you want to keep using them.
+
+To go back to the old place, run:
+  proton-filter init --app
 ```
 
-`proton-filter settings --profile work filters-path ~/work-filters` changes one profile's settings.
+The choice is remembered in `config.json` in the app folder, which stays on your machine. In a git repo, add `backups/` to `.gitignore`.
+
+### Profiles in the menu
+
+When there is more than one profile, the menu asks which to use, with the last one selected. **profile** in the menu switches, or makes a new one. Menu entries add `--profile <name>` to the command they print and run. A command typed with no `--profile` always uses `default`.
 
 ### Backups
 
@@ -289,7 +317,7 @@ proton-filter login --profile work
 proton-filter sync --to proton --profile work --filters-dir ./work-filters
 ```
 
-A profile is chosen only by this flag, never by an environment variable.
+A profile is chosen only by this flag (or in the menu), never by an environment variable.
 
 ## Configuration
 

@@ -358,7 +358,7 @@ func applyToLocal(p *syncPlan, dir string, want choices) int {
 			done[k]++
 		}
 	}
-	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", rules(done[0]), rules(done[1]), rules(done[2]), dir)
+	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", rules(done[0]), rules(done[1]), rules(done[2]), tilde(dir))
 	return exit
 }
 

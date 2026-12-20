@@ -51,6 +51,8 @@ var menu = []menuItem{
 	{group: "general"},
 	{label: "login", args: []string{"login"}},
 	{label: "settings", args: []string{"settings"}},
+	{label: "init", args: []string{"init"}},
+	{label: "profile", act: "profile"},
 	{},
 	{label: "quit"},
 }
@@ -60,6 +62,7 @@ type menuItem struct {
 	group string   // a group title, such as "sync"
 	short string   // defaults to the command's short description
 	args  []string // the command line to run
+	act   string   // "profile" for an entry that isn't a command line
 }
 
 func (m menuItem) gap() bool { return m.label == "" && m.group == "" }
@@ -81,13 +84,15 @@ func menuRows(items []menuItem, focus string) []row {
 	for _, m := range items {
 		width = max(width, len(m.label))
 	}
-	rows := []row{{}}
+	var rows []row
 	for _, m := range items {
 		switch {
 		case m.gap():
 			rows = append(rows, row{})
 		case m.group != "":
 			rows = append(rows, row{text: dim("[" + m.group + "]"), title: true})
+		case m.act == "profile":
+			rows = append(rows, row{text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+activeProfile+")")), focus: m.label == focus})
 		case len(m.args) == 0:
 			rows = append(rows, row{text: m.label, focus: m.label == focus})
 		default:
@@ -188,6 +193,17 @@ func init() {
 				"With no arguments in a terminal, choose a setting to change.",
 			examples: []string{"settings", "settings filters-path ~/proton-filters", "settings backups-kept 20"},
 			run:      runSettings,
+		},
+		{
+			name:  "init",
+			short: "Choose where filters and backups are stored",
+			long: "Asks where filters and backups go: the app folder (the default) or a\n" +
+				"custom folder, for multiple profiles or for the default profile only.\n" +
+				"Each profile's settings.json sits next to its filters, with relative paths.\n\n" +
+				"Nothing is moved: init prints where your files were, and the command that\n" +
+				"goes back. It runs once the first time the menu opens in a terminal.",
+			examples: []string{"init", "init --app", "init --default-in ~/filters", "init --profiles-in ./config/proton"},
+			run:      runInit,
 		},
 	}
 	var setPaths func(cs []command, prefix string)
@@ -498,6 +514,8 @@ var interactive = func() bool {
 // runMenu shows the menu until the person quits. After a command finishes
 // it comes back to the menu, on the same entry.
 func runMenu() int {
+	firstRun()
+	activeProfile = startProfile()
 	focus := ""
 	for {
 		i, _, ok := showScreen(nil, menuRows(menu, focus))
@@ -505,26 +523,30 @@ func runMenu() int {
 			return 0
 		}
 		chosen := chosenItem(menu, i)
+		focus = chosen.label
+		if chosen.act == "profile" {
+			activeProfile = chooseProfile(activeProfile)
+			continue
+		}
 		if len(chosen.args) == 0 {
 			return 0 // quit
 		}
-		focus = chosen.label
-		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(chosen.args, " "))
+		args := withProfile(chosen.args)
+		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
 		skipPause = false
-		dispatch(chosen.args)
+		dispatch(args)
 		if skipPause {
 			continue
 		}
-		// A blank line, then the prompt. waitForKey erases the prompt and
-		// leaves the cursor on the blank line, where the menu's own blank row
-		// goes: exactly one blank line between the output and the menu.
+		// A blank line, then the prompt. waitForKey erases the prompt, so the
+		// menu starts right under the blank line.
 		fmt.Fprintln(os.Stderr)
 		waitForKey()
 	}
 }
 
 // chosenItem is the menu item behind row i of menuRows.
-func chosenItem(items []menuItem, i int) menuItem { return items[i-1] }
+func chosenItem(items []menuItem, i int) menuItem { return items[i] }
 
 // skipPause is set by a command that the person cancelled, so the menu
 // comes straight back without "Press any key".
@@ -534,7 +556,7 @@ var skipPause bool
 // key, so the menu doesn't push it away. A variable so tests can skip it.
 var waitForKey = func() {
 	fmt.Fprint(os.Stderr, "\x1b[2mPress any key to continue…\x1b[0m")
-	defer fmt.Fprint(os.Stderr, "\r\x1b[K\x1b[A")
+	defer fmt.Fprint(os.Stderr, "\r\x1b[K")
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {

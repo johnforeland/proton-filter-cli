@@ -108,21 +108,20 @@ func writeBackup(dir string, kept int, scripts map[string]string, ev event) erro
 func backupNote(side, dir string) []string {
 	return []string{
 		"A backup of the existing " + side + " rules is made first, so this is easy to revert:",
-		dir,
-		dim("(event.json in it records what ran. Path and number kept: see 'settings'.)"),
+		tilde(dir),
 	}
 }
 
 // backupLine is the same notice in one line, for output and dry runs.
 func backupLine(side, dir string) string {
-	return dim("A backup of the existing " + side + " rules is made first, so this is easy to revert: " + dir)
+	return dim("A backup of the existing " + side + " rules is made first, so this is easy to revert: " + tilde(dir))
 }
 
 // backedUp reports, after the change, where each side's backup is.
 func backedUp(dirs map[string]string) {
 	for _, side := range []string{sideLocal, sideProton} {
 		if dir := dirs[side]; dir != "" {
-			fmt.Println(dim("Backed up the previous " + side + " rules to " + dir + "; copy them back to revert."))
+			fmt.Println(dim("Backed up the previous " + side + " rules to " + tilde(dir) + "; copy them back to revert."))
 		}
 	}
 }
