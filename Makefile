@@ -1,7 +1,7 @@
 BINARY     := proton-filter
 FILTERS_DIR ?= ./examples
 
-.PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run current setup
+.PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run list setup
 
 ## Configure local git hooks (run once after cloning).
 setup:
@@ -37,14 +37,14 @@ PROFILE := test
 login: build
 	./$(BINARY) login --profile $(PROFILE)
 
-## Sync FILTERS_DIR to the test account.
+## Make the test account match FILTERS_DIR (asks first).
 sync: build
-	./$(BINARY) filter sync --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync cloud --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
 
 ## Preview changes without applying them.
 sync-dry-run: build
-	./$(BINARY) filter sync --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync cloud --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
 
-## Show the filters on the test account.
-current: build
-	./$(BINARY) filter current --profile $(PROFILE)
+## Compare the test account's filters with FILTERS_DIR.
+list: build
+	./$(BINARY) list --profile $(PROFILE) --filters-dir $(FILTERS_DIR)

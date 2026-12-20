@@ -21,6 +21,9 @@ const (
 	// ActionUnmanaged marks a server filter with no local file that was left
 	// alone because Options.Delete is off.
 	ActionUnmanaged Action = "unmanaged"
+	// ActionLocalOnly marks a local filter that isn't on the server and was
+	// not created, because Options.UpdateOnly is on.
+	ActionLocalOnly Action = "local-only"
 )
 
 // ErrNothingToKeep is returned when deleting is on but there are no local
@@ -33,6 +36,9 @@ type Options struct {
 	DryRun bool
 	// Delete removes server filters that have no local file.
 	Delete bool
+	// UpdateOnly changes only filters that exist on both sides: nothing is
+	// created, and nothing is deleted even with Delete.
+	UpdateOnly bool
 }
 
 // Change records a single filter operation, planned or applied.
@@ -42,6 +48,9 @@ type Change struct {
 	// ID is the server-side filter ID. It is empty for creates that are
 	// planned or failed.
 	ID string
+	// Remote is the server's script before the change, for updates and
+	// deletes; Local is the local script, for creates and updates.
+	Remote, Local string
 	// Err is set if applying the change failed.
 	Err error
 }
@@ -77,7 +86,7 @@ type FilterClient interface {
 // if a script is invalid or if two server filters share a name. Failures while
 // applying changes are collected in the Result instead.
 func Sync(local map[string]string, client FilterClient, opts Options) (*Result, error) {
-	if opts.Delete && len(local) == 0 {
+	if opts.Delete && !opts.UpdateOnly && len(local) == 0 {
 		return nil, ErrNothingToKeep
 	}
 
@@ -104,7 +113,7 @@ func Sync(local map[string]string, client FilterClient, opts Options) (*Result, 
 		return result, nil
 	}
 	// Deletes go first, so they free room before anything is created: Proton's
-	// free plan allows one active filter, and renaming a file with --delete
+	// free plan allows one active filter, and renaming a file with Delete
 	// is a create plus a delete.
 	for _, deletes := range []bool{true, false} {
 		for i := range result.Changes {
@@ -133,6 +142,10 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 			changes = append(changes, Change{Action: ActionSkip, Name: name, ID: f.ID})
 			continue
 		}
+		if !exists && opts.UpdateOnly {
+			changes = append(changes, Change{Action: ActionLocalOnly, Name: name, Local: local[name]})
+			continue
+		}
 		if err := client.ValidateSieve(local[name]); err != nil {
 			invalid = append(invalid, fmt.Errorf("check %q: %w", name, err))
 		}
@@ -140,19 +153,19 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 		if exists {
 			action = ActionUpdate
 		}
-		changes = append(changes, Change{Action: action, Name: name, ID: f.ID})
+		changes = append(changes, Change{Action: action, Name: name, ID: f.ID, Remote: f.Sieve, Local: local[name]})
 	}
 	if len(invalid) > 0 {
 		return nil, errors.Join(invalid...)
 	}
 
 	action := ActionUnmanaged
-	if opts.Delete {
+	if opts.Delete && !opts.UpdateOnly {
 		action = ActionDelete
 	}
 	for _, name := range slices.Sorted(maps.Keys(remote)) {
 		if _, exists := local[name]; !exists {
-			changes = append(changes, Change{Action: action, Name: name, ID: remote[name].ID})
+			changes = append(changes, Change{Action: action, Name: name, ID: remote[name].ID, Remote: remote[name].Sieve})
 		}
 	}
 	return changes, nil

@@ -5,12 +5,13 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/johnforeland/proton-filter-cli.svg)](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them with one command.
+Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them in either direction.
 
 ```console
-$ proton-filter filter sync --filters-dir ./filters
-3 new, 1 changed, 0 removed
+$ proton-filter sync cloud
+? Sync to cloud: 1 new, 1 changed, 1 deleted. Go ahead?
 > Start sync
+  Start without deletion
   View details
   Stop
 ```
@@ -18,7 +19,9 @@ $ proton-filter filter sync --filters-dir ./filters
 ## Features
 
 - **Filters as files**: one `.sieve` file per filter, versioned however you like.
-- **Safe sync**: shows what will change and asks first. Deletes nothing unless you pass `--delete`.
+- **Both directions**: push local files to Proton Mail, or pull Proton's filters into files.
+- **See the difference**: compare both sides line by line before changing anything.
+- **Safe changes**: every change is shown and asked about first.
 - **Lint offline**: catches syntax errors and extensions Proton doesn't support, before anything is sent.
 - **QR login**: scan a code with the Proton app. No password typed into the terminal.
 - **Keyring storage**: sessions are kept in the macOS Keychain, Linux Secret Service or Windows Credential Manager.
@@ -50,10 +53,10 @@ Building needs Go 1.26.3 or newer. You need a Proton Mail account; free accounts
 ## Quick start
 
 ```bash
-proton-filter login                               # scan the QR code with the Proton app
-proton-filter filter lint  --filters-dir ./filters
-proton-filter filter sync  --filters-dir ./filters --dry-run
-proton-filter filter sync  --filters-dir ./filters
+proton-filter login          # scan the QR code with the Proton app
+proton-filter fetch --all    # copy your existing filters into ./filters
+proton-filter list           # compare Proton Mail with ./filters
+proton-filter sync cloud     # make Proton Mail match ./filters
 ```
 
 Run `proton-filter` with no arguments to pick a command from a menu instead. Every menu entry is a command you could type, and it's printed before it runs.
@@ -61,17 +64,21 @@ Run `proton-filter` with no arguments to pick a command from a menu instead. Eve
 ## Usage
 
 ```
-proton-filter <command> <subcommand> [flags]
+proton-filter <command> [subcommand] [flags]
 ```
 
 | Command | Description |
 |---|---|
 | `login` | Sign in with a QR code, or with `--password` |
-| `filter lint` | Check `.sieve` files offline |
-| `filter current` | Show the filters on Proton Mail |
-| `filter sync` | Make Proton Mail match the local files |
+| `lint` | Check local filters offline |
+| `list` | Compare the filters on Proton Mail with local ones |
+| `fetch` | Copy chosen filters from Proton Mail to local files |
+| `update cloud` | Update filters on Proton Mail from local files |
+| `update local` | Update local files from Proton Mail |
+| `sync cloud` | Make Proton Mail match the local files exactly |
+| `sync local` | Make the local files match Proton Mail exactly |
 
-`proton-filter --help` and `proton-filter <command> --help` show every flag.
+Each file's name, without `.sieve`, is the filter's name in Proton Mail. Every command reads `./filters` unless you pass `--filters-dir <dir>`. `proton-filter <command> --help` shows every flag.
 
 ### Login
 
@@ -89,40 +96,59 @@ proton-filter login --password
 
 It asks for your username, password and, if you use one, a code from your authenticator app. If Proton asks for a CAPTCHA, it prints a link to solve it in a browser. Security keys are not supported.
 
-### Sync
+### List
 
-```bash
-proton-filter filter sync --filters-dir ./filters            # asks before changing anything
-proton-filter filter sync --filters-dir ./filters --dry-run  # only show what would change
-proton-filter filter sync --filters-dir ./filters --delete   # also remove filters with no file
+```console
+$ proton-filter list
+NAME          STATUS     LOCAL            DIFF
+Newsletters   enabled    differs          +2 -1
+Receipts      enabled    same
+Spam          disabled   only on Proton   +0 -6
+Travel        -          only local       +4 -0
 ```
 
-Each file's name, without `.sieve`, is the filter's name in Proton Mail. A sync compares the two sides:
+`+` counts lines only in the local file, `-` lines only on Proton Mail. `--diff` also prints those lines.
 
-| Local file | On Proton Mail | Result |
+### Changing Proton Mail
+
+| | `update cloud` | `sync cloud` |
 |---|---|---|
-| yes | no | created |
-| yes | yes, different | updated |
-| yes | yes, same | left alone |
-| no | yes | kept, or deleted with `--delete` |
+| Filter in both places, different | updated | updated |
+| Only a local file | left alone | created |
+| Only on Proton Mail | left alone | **deleted** (kept with `--no-delete`) |
 
-In a terminal, `filter sync` shows how many filters are new, changed and removed, then lets you start, view the details, or stop. `--yes` skips the question; outside a terminal it never asks.
+Both show what will change and ask first: **Start sync**, **Start without deletion** (when something would be deleted), **View details** or **Stop**. `--dry-run` only shows the changes. `--no-confirm` goes ahead without asking, and outside a terminal nothing changes without it:
 
-- Renaming a file creates a new filter; the old one stays until you sync with `--delete`.
-- `--delete` also removes filters made in Proton Mail itself, and refuses to run on a folder with no `.sieve` files.
+```bash
+proton-filter sync cloud --no-delete --no-confirm   # create and update, never delete, don't ask
+```
+
+- `sync cloud` also deletes filters made in Proton Mail itself, and refuses to run on a folder with no `.sieve` files.
+- Renaming a file is a new filter to `update cloud`, and a rename to `sync cloud`.
 - Disabled filters stay disabled when their script changes.
+
+### Changing local files
+
+| | `fetch` | `update local` | `sync local` |
+|---|---|---|---|
+| Which filters | the ones you pick | all | all |
+| Filter in both places, different | overwritten | overwritten | overwritten |
+| Only on Proton Mail | written | left alone | written |
+| Only a local file | left alone | left alone | **deleted** (kept with `--no-delete`) |
+
+`fetch` with no names shows a list to pick from; filters whose local file differs are red. Name filters (`fetch Spam Travel`) or pass `--all` to skip the list. New files are written without asking; anything that would overwrite or delete a file is shown first and asked once. `--no-confirm` and `--dry-run` work as above.
 
 ### Lint
 
 ```console
-$ proton-filter filter lint --filters-dir ./filters
+$ proton-filter lint
 filters/bills.sieve:3:3: missing require "fileinto"
 filters/spam.sieve:1:9: extension "envelope" is not supported by Proton Mail
 ```
 
-`filter lint` needs no login and uses no network. It reports parse errors as `file:line:col`, rejects extensions Proton doesn't support, and runs each script through [go-sieve](https://github.com/foxcpp/go-sieve) to catch unknown commands and missing `require`s. It exits non-zero if any file fails.
+`lint` needs no login and uses no network. It reports parse errors as `file:line:col`, rejects extensions Proton doesn't support, and runs each script through [go-sieve](https://github.com/foxcpp/go-sieve) to catch unknown commands and missing `require`s. It exits non-zero if any file fails.
 
-`filter sync` runs the same lint first, then asks Proton to check every new or changed script before changing anything. If lint rejects a script that Proton accepts, `--skip-lint` skips the local check.
+`update cloud` and `sync cloud` run the same lint first, then ask Proton to check every new or changed script before changing anything. If lint rejects a script that Proton accepts, `--skip-lint` skips the local check.
 
 ### Profiles
 
@@ -130,7 +156,7 @@ Every command takes `--profile <name>` (default: `default`). Each profile is a s
 
 ```bash
 proton-filter login --profile work
-proton-filter filter sync --profile work --filters-dir ./work-filters
+proton-filter sync cloud --profile work --filters-dir ./work-filters
 ```
 
 A profile is chosen only by this flag, never by an environment variable.
@@ -142,7 +168,7 @@ A profile is chosen only by this flag, never by an environment variable.
 | `PROTON_USERNAME` | `login --password` | Username; asked for if unset |
 | `PROTON_PASSWORD` | `login --password` | Password; asked for if unset |
 | `PROTON_CREDENTIALS_FILE` | all | Store sessions in this JSON file instead of the keyring |
-| `PROTON_UID`, `PROTON_ACCESS_TOKEN` | `filter sync`, `filter current` | Use this short-lived token as is, without a saved session. For automated tests |
+| `PROTON_UID`, `PROTON_ACCESS_TOKEN` | commands that reach Proton | Use this short-lived token as is, without a saved session. For automated tests |
 
 `--credentials-file <path>` does the same as `PROTON_CREDENTIALS_FILE`. The file is written with mode `0600` and is used only when you ask for it, never as a fallback.
 
