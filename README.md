@@ -44,21 +44,23 @@ make build
 
 ## CLI usage
 
+Run `proton-filter-cli` with no arguments to pick a command from a menu (arrow keys, then Enter). Each entry is a command you could type, and it's printed before it runs. `proton-filter-cli --help` lists the commands, and `proton-filter-cli <command> --help` shows a command's flags.
+
 ### 1. Login (one-time setup)
 
 ```bash
 proton-filter-cli login
 ```
 
-You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. If Proton asks for a CAPTCHA, `login` prints a link: solve it in the browser, then press Enter. Security keys are not supported.
+`login` shows a QR code. Scan it with Proton Mail on your phone (Settings, then **Sign in on another device**). The CLI waits up to 9 minutes for the approval, then saves a session of its own, which appears in your account's session list like any other sign-in. No password, 2FA code or CAPTCHA is asked for here. The phone also sends your mailbox key password, sealed to a one-time key in the code; this tool doesn't need it and never opens it.
 
-Or sign in without typing anything, by approving a QR code on a device that is already signed in:
+Without a signed-in device, sign in with a password instead:
 
 ```bash
-proton-filter-cli login --qr
+proton-filter-cli login --password
 ```
 
-Scan the code with Proton Mail on your phone (Settings, then **Sign in on another device**). The CLI waits up to 9 minutes for the approval, then saves a session of its own, which appears in your account's session list like any other sign-in. No password, 2FA code or CAPTCHA is asked for here. The phone also sends your mailbox key password, sealed to a one-time key in the code; this tool doesn't need it and never opens it.
+You will be prompted for your Proton username, your password (not echoed) and, if your account uses 2FA, a code from your authenticator app. If Proton asks for a CAPTCHA, `login` prints a link: solve it in the browser, then press Enter. Security keys are not supported.
 
 The session (an account ID and a refresh token, never your password) is saved in the system keyring: macOS Keychain, Linux Secret Service or Windows Credential Manager. Proton rotates the refresh token on every use, and the CLI saves each new one before it does anything else.
 
@@ -125,8 +127,8 @@ On macOS, the keyring library writes items with `/usr/bin/security`, so any proc
 
 | Variable | Used by | Description |
 |---|---|---|
-| `PROTON_USERNAME` | `login` | Proton account username (prompted if unset) |
-| `PROTON_PASSWORD` | `login` | Proton account password (prompted if unset) |
+| `PROTON_USERNAME` | `login --password` | Proton account username (prompted if unset) |
+| `PROTON_PASSWORD` | `login --password` | Proton account password (prompted if unset) |
 | `PROTON_CREDENTIALS_FILE` | all | Keep sessions in this file instead of the keyring |
 | `PROTON_UID` + `PROTON_ACCESS_TOKEN` | `sync`, `list` | A short-lived access token, for automated tests. Used as is: no profile is read, nothing is refreshed or saved, and it can't be combined with `--profile` |
 

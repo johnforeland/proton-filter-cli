@@ -400,7 +400,7 @@ func TestLogin_QR(t *testing.T) {
 		return &auth.Credentials{UID: "qr-uid", AccessToken: "a", RefreshToken: "qr-refresh"}, nil
 	}
 
-	if exit := runLogin([]string{"--qr", "--profile", "test"}); exit != 0 {
+	if exit := runLogin([]string{"--profile", "test"}); exit != 0 {
 		t.Fatalf("exit = %d, want 0", exit)
 	}
 	if shown == "" {
@@ -417,7 +417,7 @@ func TestLogin_QR(t *testing.T) {
 	loginWithQR = func(string, auth.ShowCodeFunc) (*auth.Credentials, error) {
 		return nil, auth.ErrQRCodeExpired
 	}
-	if exit := runLogin([]string{"--qr", "--profile", "other"}); exit != 1 {
+	if exit := runLogin([]string{"--profile", "other"}); exit != 1 {
 		t.Errorf("expired: exit = %d, want 1", exit)
 	}
 	if got, _ := (credentials.Keyring{}).Load("other"); got != nil {

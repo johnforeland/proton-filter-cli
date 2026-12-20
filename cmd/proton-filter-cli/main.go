@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"errors"
-	"flag"
 	"fmt"
 	"maps"
 	"os"
@@ -26,103 +25,10 @@ import (
 var apiBase = api.DefaultAPIBase
 
 func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(1)
-	}
-
-	switch os.Args[1] {
-	case "login":
-		os.Exit(runLogin(os.Args[2:]))
-	case "sync":
-		os.Exit(runSync(os.Args[2:]))
-	case "list":
-		os.Exit(runList(os.Args[2:]))
-	case "check":
-		os.Exit(runCheck(os.Args[2:]))
-	case "help", "-h", "--help":
-		printUsage()
-	default:
-		fmt.Fprintf(os.Stderr, "error: unknown command %q\n\n", os.Args[1])
-		printUsage()
-		os.Exit(1)
-	}
+	os.Exit(dispatch(os.Args[1:]))
 }
 
-func printUsage() {
-	fmt.Fprintln(os.Stderr, `proton-filter-cli — sync local sieve files to Proton Mail
-
-Usage:
-  proton-filter-cli login [flags]         Log in and save the session
-  proton-filter-cli sync [flags]          Sync local filters to Proton Mail
-  proton-filter-cli list [flags]          Print current server-side filters
-  proton-filter-cli check [flags]         Check .sieve files offline, without logging in
-
-Flags for every command:
-  --profile <name>            Session to use (default: default). Each profile
-                              is a separate keyring entry, so accounts can't
-                              be mixed up
-  --credentials-file <path>   Keep sessions in this JSON file instead of the
-                              system keyring (also PROTON_CREDENTIALS_FILE)
-
-Sync flags:
-  --delete              Delete server filters that have no local file
-  --dry-run             Show planned changes without applying them
-  --filters-dir <path>  Directory containing .sieve files (default: ./filters)
-  --skip-local-check    Skip the offline check, if it rejects a script that
-                        Proton accepts. Proton still checks every script
-
-Login flags:
-  --qr                  Sign in by approving a QR code on a device that is
-                        already signed in, instead of typing a password
-
-Check flags:
-  --filters-dir <path>  Directory containing .sieve files (default: ./filters)
-
-'check' never logs in or uses the network. It accepts --profile like every
-command, but doesn't use it.
-
-'login' prompts for username, password and, if the account uses one, a
-two-factor code; set PROTON_USERNAME and PROTON_PASSWORD to skip the first
-two. With --qr it asks for nothing: scan the code with a signed-in Proton
-app. It saves the session to the profile. 'sync' and 'list' use that
-session and save each rotated token before going on.
-
-PROTON_UID + PROTON_ACCESS_TOKEN use a short-lived access token instead of a
-profile, for automated tests. Nothing is refreshed or saved, and it can't be
-combined with --profile.`)
-}
-
-// commonFlags adds --profile and --credentials-file to a command.
-type commonFlags struct {
-	profile string
-	file    string
-	set     map[string]bool
-}
-
-func newFlagSet(name string) (*flag.FlagSet, *commonFlags) {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	c := &commonFlags{}
-	fs.StringVar(&c.profile, "profile", credentials.DefaultProfile, "session profile")
-	fs.StringVar(&c.file, "credentials-file", "", "keep sessions in this JSON file instead of the system keyring")
-	return fs, c
-}
-
-// parse parses args and checks the common flags.
-func (c *commonFlags) parse(fs *flag.FlagSet, args []string) error {
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	}
-	c.set = map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { c.set[f.Name] = true })
-	if c.file == "" {
-		c.file = os.Getenv("PROTON_CREDENTIALS_FILE")
-	}
-	return credentials.CheckProfile(c.profile)
-}
+var checkProfile = credentials.CheckProfile
 
 // store returns where sessions are kept: the system keyring, or a file only
 // when one was asked for.
@@ -140,12 +46,11 @@ var newKeyring = func() credentials.Store { return credentials.Keyring{} }
 
 func runLogin(args []string) int {
 	fs, common := newFlagSet("login")
-	qr := fs.Bool("qr", false, "sign in by approving a QR code on a device that is already signed in")
-	if err := common.parse(fs, args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+	password := fs.Bool("password", false, "Sign in with username and password instead of a QR code")
+	if exit, ok := common.parse(fs, args); !ok {
+		return exit
 	}
-	if *qr {
+	if !*password {
 		creds, err := loginWithQR(apiBase, showQR)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
@@ -164,27 +69,27 @@ func runLogin(args []string) int {
 		return 1
 	}
 
-	var password []byte
-	if pw := os.Getenv("PROTON_PASSWORD"); pw != "" {
-		password = []byte(pw)
+	var pw []byte
+	if env := os.Getenv("PROTON_PASSWORD"); env != "" {
+		pw = []byte(env)
 	} else {
 		fmt.Fprint(os.Stderr, "Proton password: ")
 		var err error
-		password, err = term.ReadPassword(int(os.Stdin.Fd()))
+		pw, err = term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(os.Stderr) // newline after hidden input
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: reading password: %v\n", err)
 			return 1
 		}
 	}
-	if len(password) == 0 {
+	if len(pw) == 0 {
 		fmt.Fprintln(os.Stderr, "error: password is required")
 		return 1
 	}
 
 	fmt.Fprintln(os.Stderr, "Connecting to Proton Mail and performing SRP authentication…")
 
-	creds, err := auth.LoginWithVerification(apiBase, username, password, promptTOTP, waitForCAPTCHA)
+	creds, err := auth.LoginWithVerification(apiBase, username, pw, promptTOTP, waitForCAPTCHA)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: login failed: %v\n", err)
 		return 1
@@ -279,13 +184,12 @@ func promptTOTP() (string, error) {
 
 func runSync(args []string) int {
 	fs, common := newFlagSet("sync")
-	dryRun := fs.Bool("dry-run", false, "print planned changes without applying them")
-	del := fs.Bool("delete", false, "delete server filters that have no local file")
-	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
-	skipCheck := fs.Bool("skip-local-check", false, "skip the offline check; Proton still checks every script")
-	if err := common.parse(fs, args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+	dryRun := fs.Bool("dry-run", false, "Show planned changes without applying them")
+	del := fs.Bool("delete", false, "Delete filters on Proton Mail that have no local file")
+	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
+	skipCheck := fs.Bool("skip-local-check", false, "Skip the offline check, if it rejects a script Proton accepts; Proton still checks every script")
+	if exit, ok := common.parse(fs, args); !ok {
+		return exit
 	}
 
 	// Validate local preconditions before authenticating — token refresh is
@@ -340,10 +244,9 @@ func runSync(args []string) int {
 
 func runCheck(args []string) int {
 	fs, common := newFlagSet("check")
-	filtersDir := fs.String("filters-dir", "./filters", "directory containing .sieve files")
-	if err := common.parse(fs, args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
+	if exit, ok := common.parse(fs, args); !ok {
+		return exit
 	}
 	local, err := sieve.LoadDir(*filtersDir)
 	if err != nil {
@@ -391,9 +294,8 @@ func plural(n int, one, many string) string {
 
 func runList(args []string) int {
 	fs, common := newFlagSet("list")
-	if err := common.parse(fs, args); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+	if exit, ok := common.parse(fs, args); !ok {
+		return exit
 	}
 	client, ok := buildClient(common)
 	if !ok {
@@ -462,8 +364,8 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 		return nil, false
 	}
 	if stored == nil {
-		fmt.Fprintf(os.Stderr, "error: no session for profile %q in %s; run 'proton-filter-cli login --profile %s'\n",
-			common.profile, store.Describe(common.profile), common.profile)
+		fmt.Fprintf(os.Stderr, "error: no session for profile %q in %s; run '%s login --profile %s'\n",
+			common.profile, store.Describe(common.profile), prog(), common.profile)
 		return nil, false
 	}
 
@@ -483,7 +385,7 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 	access, err := refresh()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: session for profile %q: %v\n", common.profile, err)
-		fmt.Fprintf(os.Stderr, "If it has expired, run 'proton-filter-cli login --profile %s'.\n", common.profile)
+		fmt.Fprintf(os.Stderr, "If it has expired, run '%s login --profile %s'.\n", prog(), common.profile)
 		return nil, false
 	}
 	return api.New(apiBase, uid, access, refresh), true
