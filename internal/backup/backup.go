@@ -11,6 +11,8 @@ package backup
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,7 +32,7 @@ type Change struct {
 
 // Event is what event.json holds.
 type Event struct {
-	Event      string   `json:"event"` // sync, copy or delete
+	Event      string   `json:"event"` // sync, copy, delete or restore
 	Time       string   `json:"time"`  // UTC, RFC 3339
 	Profile    string   `json:"profile"`
 	Side       string   `json:"side"`           // the side that changes: local or proton
@@ -49,7 +51,7 @@ func NewChange(name, action, local, remote string) Change {
 // Dir is where a backup of side ("proton" or "local") made at the given time
 // goes, under the backup folder.
 func Dir(backupDir, side string, at time.Time) string {
-	return filepath.Join(backupDir, side, at.UTC().Format("20060102T150405Z"))
+	return filepath.Join(backupDir, side, at.UTC().Format(stamp))
 }
 
 // Write saves scripts (name → script) and the event to dir, stamped with at,
@@ -97,4 +99,63 @@ func Write(dir string, kept int, scripts map[string]string, ev Event, at time.Ti
 		names = names[1:]
 	}
 	return nil
+}
+
+// stamp is the layout of a backup folder's name.
+const stamp = "20060102T150405Z"
+
+// Entry is one backup found on disk.
+type Entry struct {
+	Side  string    // local or proton
+	Name  string    // the folder's name, such as 20261220T201100Z
+	Dir   string    // the folder
+	At    time.Time // from Name, in UTC
+	Event Event     // from event.json; zero when it is missing
+}
+
+// List finds the backups of the given sides under backupDir, newest first.
+// A side with no backups, or no folder at all, adds nothing.
+func List(backupDir string, sides ...string) ([]Entry, error) {
+	var out []Entry
+	for _, side := range sides {
+		entries, err := os.ReadDir(filepath.Join(backupDir, side))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			at, err := time.Parse(stamp, e.Name())
+			if !e.IsDir() || err != nil {
+				continue
+			}
+			ent := Entry{Side: side, Name: e.Name(), Dir: filepath.Join(backupDir, side, e.Name()), At: at}
+			if data, err := os.ReadFile(filepath.Join(ent.Dir, "event.json")); err == nil {
+				_ = json.Unmarshal(data, &ent.Event)
+			}
+			out = append(out, ent)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Entry) int { return b.At.Compare(a.At) })
+	return out, nil
+}
+
+// Load reads the filters a backup holds, by name. Write escaped the names
+// that can't be file names; those come back as they were.
+func Load(dir string) (map[string]string, error) {
+	files, err := sieve.LoadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	scripts := make(map[string]string, len(files))
+	for name, script := range files {
+		if orig, err := url.PathUnescape(name); err == nil && orig != name {
+			if _, bad := sieve.FileName(orig); bad != nil {
+				name = orig
+			}
+		}
+		scripts[name] = script
+	}
+	return scripts, nil
 }

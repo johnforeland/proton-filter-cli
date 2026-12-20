@@ -17,15 +17,27 @@ type item = syncer.Item
 type syncPlan struct {
 	*syncer.Plan
 	toProton bool
-	wipe     bool // the source side has nothing, so everything on the other goes
+	wipe     bool   // the source side has nothing, so everything on the other goes
+	restore  string // a restore from the backup with this label; "" for a sync
 }
 
 // title is "Sync local → Proton" or "Sync Proton → local".
 func (p *syncPlan) title() string {
+	if p.restore != "" {
+		return "Restore " + p.dest() + " from " + p.restore
+	}
 	if p.toProton {
 		return "Sync local → Proton"
 	}
 	return "Sync Proton → local"
+}
+
+// verb is what the plan is called on the confirmation screen.
+func (p *syncPlan) verb() string {
+	if p.restore != "" {
+		return "restore"
+	}
+	return "sync"
 }
 
 // dest names the side that changes, as "proton" or "local".
@@ -38,7 +50,7 @@ func (p *syncPlan) dest() string {
 
 // filtered is the plan with the kinds of change that aren't wanted left out.
 func (p *syncPlan) filtered(want choices) *syncPlan {
-	return &syncPlan{Plan: p.Only(want.create, want.update, want.delete), toProton: p.toProton, wipe: p.wipe}
+	return &syncPlan{Plan: p.Only(want.create, want.update, want.delete), toProton: p.toProton, wipe: p.wipe, restore: p.restore}
 }
 
 func rules(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "rule", "rules")) }
@@ -359,7 +371,7 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 		list := " (" + strings.Join(names(items), ", ") + ")"
 		return colour(text + fit(list, max(10, width-len(text)-2)))
 	}
-	header := []string{heading("Confirm sync"), ""}
+	header := []string{heading("Confirm " + p.verb()), ""}
 	if want.create && len(p.Creates) > 0 {
 		header = append(header, line("+", "Create", p.Creates, createColour))
 	}
@@ -375,6 +387,6 @@ func confirmSync(p *syncPlan, want choices, backup string) bool {
 	}
 	header = append(header, backupNote(p.dest(), backup)...)
 	header = append(header, "")
-	i, _, ok := d.showScreen(header, []ui.Row{{Text: "Start sync now"}, {Text: "Back"}})
+	i, _, ok := d.showScreen(header, []ui.Row{{Text: "Start " + p.verb() + " now"}, {Text: "Back"}})
 	return ok && i == 0
 }

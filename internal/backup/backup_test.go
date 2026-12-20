@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -47,5 +48,40 @@ func TestDir_IsUTC(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))
 	if got, want := Dir("/b", "local", at), "/b/local/20260102T020405Z"; got != want {
 		t.Errorf("Dir = %q, want %q", got, want)
+	}
+}
+
+func TestList_NewestFirstAndLoad(t *testing.T) {
+	base := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i, side := range []string{"proton", "local", "proton"} {
+		when := at.Add(time.Duration(i) * time.Hour)
+		ev := Event{Event: "sync", Side: side, Changes: []Change{NewChange("a", "update", "x", "y")}}
+		if err := Write(Dir(base, side, when), 5, map[string]string{"a": "keep;", "../odd": "stop;"}, ev, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A folder that isn't a backup, and one with no event.json.
+	_ = os.MkdirAll(filepath.Join(base, "proton", "notes"), 0o700)
+	_ = os.MkdirAll(filepath.Join(base, "local", "20250101T000000Z"), 0o700)
+
+	got, err := List(base, "local", "proton", "missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range got {
+		names = append(names, e.Side+" "+e.Name)
+	}
+	want := []string{"proton 20260102T050405Z", "local 20260102T040405Z", "proton 20260102T030405Z", "local 20250101T000000Z"}
+	if !slices.Equal(names, want) {
+		t.Errorf("List = %v, want %v", names, want)
+	}
+	if got[0].Event.Event != "sync" || got[3].Event.Event != "" {
+		t.Errorf("events = %q and %q", got[0].Event.Event, got[3].Event.Event)
+	}
+	scripts, err := Load(got[0].Dir)
+	if err != nil || scripts["a"] != "keep;" || scripts["../odd"] != "stop;" || len(scripts) != 2 {
+		t.Errorf("Load = %q, %v; want a and ../odd back under their own names", scripts, err)
 	}
 }

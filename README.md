@@ -99,6 +99,7 @@ Run `proton-filter` with no arguments to pick a command from a menu instead:
 [manage]
   copy              Copy filters
   delete            Delete filters
+  restore           Restore filters from a backup
 
 [verify]
   lint              Check local filters offline
@@ -129,6 +130,7 @@ proton-filter <command> [subcommand] [flags]
 | `list` | Compare the filters on Proton Mail with local ones |
 | `copy` | Copy chosen filters between local files and Proton Mail |
 | `delete` | Delete chosen filters locally, from Proton Mail, or both |
+| `restore` | Make a side match one of its backups again |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
 | `init` | Choose where filters and backups are stored |
@@ -239,6 +241,16 @@ proton-filter delete --from both Old Older --no-confirm
 ```
 
 The same table, with a third column: tick **Local** to delete the file, **Proton** to delete the filter on Proton Mail, or **Both**. Backups are saved first, for each side that changes.
+
+### Restore
+
+```bash
+proton-filter restore                                    # choose a backup in a table
+proton-filter restore --side proton --dry-run 20261220T201100Z
+proton-filter restore --side local --no-confirm 20261220T201100Z
+```
+
+Lists the backups made before each sync, copy and delete, newest first. Choosing one makes that side match it again, with the same ticks and confirmation as `sync`. The side's current filters are backed up first, so a restore can be undone with another one.
 
 ### Settings
 
