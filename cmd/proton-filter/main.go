@@ -201,20 +201,23 @@ func promptTOTP() (string, error) {
 
 func runCheck(args []string) int {
 	fs, common := newFlagSet("lint")
-	filtersDir := fs.String("filters-dir", "./filters", "Read .sieve files from `dir`")
+	filtersDir := fs.String("filters-dir", "", "Read .sieve files from `dir` (default: the filters-path setting)")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	local, err := sieve.LoadDir(*filtersDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: loading filters from %q: %v\n", *filtersDir, err)
+	dir, ok := resolveDir(*filtersDir, common.account())
+	if !ok {
+		return 1
+	}
+	local, ok := loadLocal(dir, false)
+	if !ok {
 		return 1
 	}
 	if len(local) == 0 {
-		fmt.Fprintf(os.Stderr, "error: no .sieve files in %q\n", *filtersDir)
+		fmt.Fprintf(os.Stderr, "error: no .sieve files in %q\n", dir)
 		return 1
 	}
-	if !checkScripts(*filtersDir, local) {
+	if !checkScripts(dir, local) {
 		return 1
 	}
 	fmt.Printf("%d %s OK\n", len(local), plural(len(local), "filter", "filters"))

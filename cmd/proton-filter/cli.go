@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -25,44 +24,45 @@ type command struct {
 	env      []envVar // environment variables it reads
 	examples []string // arguments after the program name
 	run      func(args []string) int
-	sub      []command // subcommands, such as "cloud" and "local" under "sync"
-	path     string    // the full name, such as "sync cloud"; set by init
+	sub      []command // subcommands, if a command has any
+	path     string    // the full name; set by init
 }
 
 type envVar struct{ name, usage string }
 
 var commands []command
 
-// menu is what running the program with no arguments offers. An entry
-// either opens a submenu or runs a command line, exactly as if it had been
-// typed; the line is printed before it runs. A zero entry is a gap between
-// groups.
+// menu is what running the program with no arguments offers: groups of
+// entries, each a command line that runs exactly as typed. The line is
+// printed before it runs.
 var menu = []menuItem{
-	{label: "login", sub: []menuItem{
-		{label: "qr", args: []string{"login"}, short: "Scan a QR code with a signed-in Proton app"},
-		{label: "password", args: []string{"login", "--password"}, short: "Type your username, password and 2FA code"},
-	}},
+	{group: "sync"},
+	{label: "sync to proton", args: []string{"sync", "--from", "local", "--to", "proton"}, short: "Sync local filters to Proton"},
+	{label: "sync local", args: []string{"sync", "--from", "proton", "--to", "local"}, short: "Sync local filters with Proton"},
 	{},
+	{group: "manage"},
+	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
+	{label: "delete", args: []string{"delete"}, short: "Delete filters"},
+	{},
+	{group: "verify"},
 	{label: "lint", args: []string{"lint"}},
 	{label: "list", args: []string{"list"}},
-	{label: "dry-run", args: []string{"sync", "cloud", "--dry-run"}, short: "Show what Sync to cloud would change, without changing anything"},
 	{},
-	{label: "fetch", args: []string{"fetch"}},
-	{},
-	{label: "Sync to cloud", args: []string{"sync", "cloud"}},
-	{label: "Sync to local", args: []string{"sync", "local"}},
-	{},
+	{group: "general"},
+	{label: "login", args: []string{"login"}},
 	{label: "settings", args: []string{"settings"}},
+	{},
+	{label: "quit"},
 }
 
 type menuItem struct {
 	label string
-	short string     // defaults to the command's short description
-	args  []string   // the command line to run, or nil for a submenu
-	sub   []menuItem // the submenu
+	group string   // a group title, such as "sync"
+	short string   // defaults to the command's short description
+	args  []string // the command line to run
 }
 
-func (m menuItem) gap() bool { return m.label == "" }
+func (m menuItem) gap() bool { return m.label == "" && m.group == "" }
 
 func (m menuItem) description() string {
 	if m.short != "" {
@@ -71,7 +71,30 @@ func (m menuItem) description() string {
 	if len(m.args) > 0 {
 		return commandFor(m.args).short
 	}
-	return lookup(m.label).short
+	return ""
+}
+
+// menuRows lays the menu out as screen rows; the entry named focus starts
+// selected.
+func menuRows(items []menuItem, focus string) []row {
+	width := 0
+	for _, m := range items {
+		width = max(width, len(m.label))
+	}
+	rows := []row{{}}
+	for _, m := range items {
+		switch {
+		case m.gap():
+			rows = append(rows, row{})
+		case m.group != "":
+			rows = append(rows, row{text: dim("[" + m.group + "]"), title: true})
+		case len(m.args) == 0:
+			rows = append(rows, row{text: m.label, focus: m.label == focus})
+		default:
+			rows = append(rows, row{text: fmt.Sprintf("%-*s  %s", width, m.label, dim(m.description())), focus: m.label == focus})
+		}
+	}
+	return rows
 }
 
 var accessTokenEnv = []envVar{
@@ -106,65 +129,64 @@ func init() {
 		{
 			name:  "list",
 			short: "Compare the filters on Proton Mail with local ones",
-			long: "Shows every filter on Proton Mail and in --filters-dir, its status, and how\n" +
-				"many lines differ: + only in the local file, - only on Proton Mail.\n" +
-				"--diff also prints those lines.",
+			long: "Shows every filter on Proton Mail and in the filters folder, its status, and\n" +
+				"how many lines differ: + only in the local file, - only on Proton Mail.\n" +
+				"In a terminal, choose a filter to see its differences, git style.\n" +
+				"--diff prints the differences of every filter that differs.",
 			env:      accessTokenEnv,
 			examples: []string{"list", "list --diff"},
 			run:      runList,
 		},
 		{
-			name:  "fetch",
-			short: "Copy chosen filters from Proton Mail to local files",
-			long: "Writes the chosen filters to --filters-dir. In a terminal with no names,\n" +
-				"pick them from a list; filters whose local file differs are shown in red.\n" +
-				"Asks before overwriting a local file that differs; --no-confirm doesn't ask.",
+			name:  "copy",
+			short: "Copy filters between local files and Proton Mail",
+			long: "In a terminal with no names, shows a table of every filter on both sides.\n" +
+				"Tick Local to copy a filter to Proton, or Proton to copy it to local; the\n" +
+				"Diff column opens the differences. A filter on both sides is replaced.\n\n" +
+				"With names or --all, copies those filters in the direction given by\n" +
+				"--from and --to. A backup of each side that changes is saved first (see\n" +
+				"'settings').",
 			env:      accessTokenEnv,
-			examples: []string{"fetch", "fetch Spam Newsletters", "fetch --all --no-confirm"},
-			run:      runFetch,
+			examples: []string{"copy", "copy --from proton --to local Spam Travel", "copy --from local --to proton --all --no-confirm"},
+			run:      runCopy,
 		},
 		{
-			name:     "sync",
-			short:    "Make one side match the other",
-			long:     "Creates, updates and deletes rules until one side matches the other.",
-			examples: []string{"sync cloud", "sync cloud --dry-run", "sync cloud --no-delete --no-confirm", "sync local"},
-			sub: []command{
-				{
-					name:  "cloud",
-					short: "Make Proton Mail match the local files",
-					long: "Compares the .sieve files in --filters-dir with Proton Mail, then lets you\n" +
-						"tick what to do: create rules that only exist locally, update rules that\n" +
-						"differ, and delete rules that only exist in the cloud. Every script is\n" +
-						"linted offline and checked by Proton first. A backup of the cloud rules is\n" +
-						"saved before anything changes (see 'settings').\n\n" +
-						"--no-create, --no-update and --no-delete untick a kind of change;\n" +
-						"--no-confirm skips the questions and makes the changes the flags allow.",
-					env:      accessTokenEnv,
-					examples: []string{"sync cloud", "sync cloud --dry-run", "sync cloud --no-delete --no-confirm", "sync cloud --no-create --no-delete --no-confirm"},
-					run:      runSync,
-				},
-				{
-					name:  "local",
-					short: "Make the local files match Proton Mail",
-					long: "Compares Proton Mail with the .sieve files in --filters-dir, then lets you\n" +
-						"tick what to do: create files for rules that only exist in the cloud,\n" +
-						"update files that differ, and delete files that only exist locally. A\n" +
-						"backup of the local files is saved before anything changes (see\n" +
-						"'settings'). Flags work as for 'sync cloud'.",
-					env:      accessTokenEnv,
-					examples: []string{"sync local", "sync local --dry-run", "sync local --no-delete --no-confirm"},
-					run:      runSyncLocal,
-				},
-			},
+			name:  "delete",
+			short: "Delete filters locally, from Proton Mail, or both",
+			long: "In a terminal with no names, shows a table of every filter on both sides.\n" +
+				"Tick where to delete each one: Local, Proton or Both.\n\n" +
+				"With names, deletes them from the side given by --from. A backup of each\n" +
+				"side that changes is saved first (see 'settings').",
+			env:      accessTokenEnv,
+			examples: []string{"delete", "delete --from proton Old", "delete --from both Old Older --no-confirm"},
+			run:      runDelete,
+		},
+		{
+			name:  "sync",
+			short: "Make one side match the other",
+			long: "Compares the .sieve files in the filters folder with Proton Mail, then lets\n" +
+				"you tick what to do: create rules that only exist on the source side,\n" +
+				"update rules that differ, and delete rules that only exist on the side being\n" +
+				"changed. 'Verify with a dry-run' shows the result first.\n\n" +
+				"--from local --to proton changes Proton Mail; every script is linted offline\n" +
+				"and checked by Proton first. --from proton --to local changes the files. A\n" +
+				"backup of the side being changed is saved first (see 'settings').\n\n" +
+				"--no-create, --no-update and --no-delete untick a kind of change;\n" +
+				"--no-confirm skips the questions and makes the changes the flags allow.",
+			env:      accessTokenEnv,
+			examples: []string{"sync --from local --to proton", "sync --to local --dry-run", "sync --to proton --no-delete --no-confirm"},
+			run:      runSync,
 		},
 		{
 			name:  "settings",
 			short: "Show or change settings",
-			long: "Settings are saved in one file for every profile:\n\n" +
-				"  backup-path    where backups are saved before each sync\n" +
-				"  backups-kept   how many backups to keep per profile and side (0 turns them off)\n\n" +
+			long: "Each profile has its own settings, filters and backups, in its own folder\n" +
+				"(--profile picks it; the default is 'default'):\n\n" +
+				"  filters-path   where the .sieve files are (--filters-dir overrides it)\n" +
+				"  backup-path    where backups are saved before changes\n" +
+				"  backups-kept   how many backups to keep per side (at least 1)\n\n" +
 				"With no arguments in a terminal, choose a setting to change.",
-			examples: []string{"settings", "settings backups-kept 20", "settings backup-path ~/proton-backups"},
+			examples: []string{"settings", "settings filters-path ~/proton-filters", "settings backups-kept 20"},
 			run:      runSettings,
 		},
 	}
@@ -183,7 +205,7 @@ var helpOut io.Writer = os.Stdout
 
 func prog() string { return filepath.Base(os.Args[0]) }
 
-// lookup finds a command by its full name, such as "sync local".
+// lookup finds a command by its full name, such as "sync".
 func lookup(path string) *command {
 	cs := commands
 	var found *command
@@ -237,11 +259,36 @@ func dispatch(args []string) int {
 		printHelp(helpOut)
 		return 0
 	}
-	if args[0] == "filter" && len(args) > 1 && !strings.HasPrefix(args[1], "-") {
-		fmt.Fprintf(os.Stderr, "The filter commands are now top-level commands: run '%s %s'.\n", prog(), strings.Join(args[1:], " "))
+	if hint := movedTo(args); hint != "" {
+		fmt.Fprintf(os.Stderr, "That command has moved: run '%s %s'.\n", prog(), hint)
 		return 1
 	}
 	return run(commands, "", args)
+}
+
+// movedTo says what replaced a command that no longer exists, or "".
+func movedTo(args []string) string {
+	rest := strings.Join(args[1:], " ")
+	switch args[0] {
+	case "filter":
+		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+			return rest
+		}
+	case "fetch":
+		return "copy --from proton --to local " + rest
+	case "update":
+		return "sync --from local --to proton --no-create --no-delete"
+	case "sync":
+		if len(args) > 1 {
+			switch args[1] {
+			case "cloud":
+				return "sync --from local --to proton " + strings.Join(args[2:], " ")
+			case "local":
+				return "sync --from proton --to local " + strings.Join(args[2:], " ")
+			}
+		}
+	}
+	return ""
 }
 
 // run runs the command args name from cs; group is the group's full name,
@@ -281,7 +328,7 @@ func printHelp(w io.Writer) {
 	printCommands(w, commands)
 	fmt.Fprintf(w, "\nFLAGS\n  -h, --help  Show help for command\n\n")
 	fmt.Fprintf(w, "EXAMPLES\n")
-	for _, e := range []string{"login", "list", "sync cloud --dry-run", "sync cloud", "sync local"} {
+	for _, e := range []string{"login", "list", "copy", "sync --from local --to proton --dry-run", "sync --from proton --to local"} {
 		fmt.Fprintf(w, "  $ %s %s\n", p, e)
 	}
 	fmt.Fprintf(w, "\nLEARN MORE\n")
@@ -327,7 +374,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	}
 	usage := "[flags]"
 	switch c.path {
-	case "fetch":
+	case "copy", "delete":
 		usage = "[name...] [flags]"
 	case "settings":
 		usage = "[<name> <value>] [flags]"
@@ -393,7 +440,8 @@ func printFlags(w io.Writer, flags []*flag.Flag, withHelp bool) {
 // commonFlags adds --profile and --credentials-file to a command.
 type commonFlags struct {
 	name      string
-	allowArgs bool // positional arguments, such as fetch's filter names
+	allowArgs bool     // positional arguments, such as the filter names of copy
+	args      []string // the positional arguments, wherever among the flags
 	profile   string
 	file      string
 	set       map[string]bool
@@ -412,7 +460,12 @@ func newFlagSet(name string) (*flag.FlagSet, *commonFlags) {
 // parse parses args and checks the common flags. When it returns false, the
 // command stops with the exit code: 0 after showing help, 1 after an error.
 func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
+	// Flags may come before, between and after the names.
 	err := fs.Parse(args)
+	for err == nil && fs.NArg() > 0 && c.allowArgs {
+		c.args = append(c.args, fs.Arg(0))
+		err = fs.Parse(fs.Args()[1:])
+	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		printCommandHelp(helpOut, lookup(c.name), fs)
@@ -443,24 +496,35 @@ var interactive = func() bool {
 }
 
 // runMenu shows the menu until the person quits. After a command finishes
-// it comes back to the main menu.
+// it comes back to the menu, on the same entry.
 func runMenu() int {
+	focus := ""
 	for {
-		args, ok := menuChoice(menu, "What do you want to run?")
+		i, _, ok := showScreen(nil, menuRows(menu, focus))
 		if !ok {
 			return 0
 		}
-		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
+		chosen := chosenItem(menu, i)
+		if len(chosen.args) == 0 {
+			return 0 // quit
+		}
+		focus = chosen.label
+		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(chosen.args, " "))
 		skipPause = false
-		dispatch(args)
+		dispatch(chosen.args)
 		if skipPause {
 			continue
 		}
+		// A blank line, then the prompt. waitForKey erases the prompt and
+		// leaves the cursor on the blank line, where the menu's own blank row
+		// goes: exactly one blank line between the output and the menu.
 		fmt.Fprintln(os.Stderr)
 		waitForKey()
-		fmt.Fprintln(os.Stderr)
 	}
 }
+
+// chosenItem is the menu item behind row i of menuRows.
+func chosenItem(items []menuItem, i int) menuItem { return items[i-1] }
 
 // skipPause is set by a command that the person cancelled, so the menu
 // comes straight back without "Press any key".
@@ -470,7 +534,7 @@ var skipPause bool
 // key, so the menu doesn't push it away. A variable so tests can skip it.
 var waitForKey = func() {
 	fmt.Fprint(os.Stderr, "\x1b[2mPress any key to continue…\x1b[0m")
-	defer fmt.Fprint(os.Stderr, "\r\x1b[K")
+	defer fmt.Fprint(os.Stderr, "\r\x1b[K\x1b[A")
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
@@ -478,191 +542,6 @@ var waitForKey = func() {
 	}
 	defer term.Restore(fd, state)
 	_, _ = os.Stdin.Read(make([]byte, 16))
-}
-
-// menuChoice walks the menu from items and returns the chosen command line.
-// Esc in a submenu goes back up; at the top it quits.
-func menuChoice(items []menuItem, title string) ([]string, bool) {
-	for {
-		labels := menuLabels(items)
-		if title != "What do you want to run?" {
-			labels = append(labels, "", "back")
-		} else {
-			labels = append(labels, "", "quit")
-		}
-		i, ok := choose(title, labels)
-		if !ok || i >= len(items) {
-			return nil, false
-		}
-		if items[i].sub == nil {
-			return items[i].args, true
-		}
-		if args, ok := menuChoice(items[i].sub, items[i].label+":"); ok {
-			return args, true
-		}
-	}
-}
-
-func menuLabels(items []menuItem) []string {
-	width := 0
-	for _, m := range items {
-		width = max(width, len(m.label))
-	}
-	labels := make([]string, len(items))
-	for i, m := range items {
-		if !m.gap() {
-			labels[i] = fmt.Sprintf("%-*s  \x1b[2m%s\x1b[0m", width, m.label, m.description())
-		}
-	}
-	return labels
-}
-
-// choose asks the person to pick one of items. It is a variable so tests can
-// answer for them.
-var choose = func(title string, items []string) (int, bool) {
-	fd := int(os.Stdin.Fd())
-	state, err := term.MakeRaw(fd)
-	if err != nil {
-		return 0, false
-	}
-	defer term.Restore(fd, state)
-	return pick(os.Stdin, os.Stderr, title, items)
-}
-
-// pick shows items and lets the person choose one with the arrow keys (or
-// j/k) and Enter. Esc, q or Ctrl+C cancels. An empty item is a gap that
-// can't be chosen. The terminal must be in raw mode.
-func pick(in io.Reader, out io.Writer, title string, items []string) (int, bool) {
-	sel := 0
-	move := func(step int) {
-		for range items {
-			sel = (sel + step + len(items)) % len(items)
-			if items[sel] != "" {
-				return
-			}
-		}
-	}
-	if items[0] == "" {
-		move(1)
-	}
-	draw := func(first bool) {
-		if !first {
-			fmt.Fprintf(out, "\x1b[%dA", len(items)+2)
-		}
-		fmt.Fprintf(out, "\r\x1b[J\r\n\x1b[1m? %s\x1b[0m  \x1b[2m(↑/↓ to move, enter to choose, esc to go back)\x1b[0m\r\n", title)
-		for i, item := range items {
-			if item == "" {
-				fmt.Fprint(out, "\r\n")
-				continue
-			}
-			if i == sel {
-				fmt.Fprintf(out, "\x1b[36m> %s\x1b[0m\r\n", item)
-			} else {
-				fmt.Fprintf(out, "  %s\r\n", item)
-			}
-		}
-	}
-	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+2) }
-
-	fmt.Fprint(out, "\x1b[?25l")
-	defer fmt.Fprint(out, "\x1b[?25h")
-	draw(true)
-	buf := make([]byte, 16)
-	for {
-		n, err := in.Read(buf)
-		if err != nil || n == 0 {
-			clear()
-			return 0, false
-		}
-		switch key := string(buf[:n]); key {
-		case "\x1b[A", "\x1bOA", "k":
-			move(-1)
-		case "\x1b[B", "\x1bOB", "j":
-			move(1)
-		case "\r", "\n":
-			clear()
-			return sel, true
-		case "\x1b", "q", "\x03":
-			clear()
-			return 0, false
-		}
-		draw(false)
-	}
-}
-
-// chooseMany asks the person to tick any of items. It is a variable so tests
-// can answer for them.
-var chooseMany = func(title string, items []string) ([]int, bool) {
-	fd := int(os.Stdin.Fd())
-	state, err := term.MakeRaw(fd)
-	if err != nil {
-		return nil, false
-	}
-	defer term.Restore(fd, state)
-	return pickMany(os.Stdin, os.Stderr, title, items)
-}
-
-// pickMany lets the person tick items with Space (a ticks or clears all),
-// and confirm with Enter. Esc, q or Ctrl+C cancels.
-func pickMany(in io.Reader, out io.Writer, title string, items []string) ([]int, bool) {
-	sel := 0
-	ticked := make([]bool, len(items))
-	draw := func(first bool) {
-		if !first {
-			fmt.Fprintf(out, "\x1b[%dA", len(items)+2)
-		}
-		fmt.Fprintf(out, "\r\x1b[J\r\n\x1b[1m? %s\x1b[0m  \x1b[2m(space to tick, a for all, enter to go on, esc to stop)\x1b[0m\r\n", title)
-		for i, item := range items {
-			box := "[ ]"
-			if ticked[i] {
-				box = "[x]"
-			}
-			if i == sel {
-				fmt.Fprintf(out, "\x1b[36m> %s\x1b[0m %s\r\n", box, item)
-			} else {
-				fmt.Fprintf(out, "  %s %s\r\n", box, item)
-			}
-		}
-	}
-	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", len(items)+2) }
-
-	fmt.Fprint(out, "\x1b[?25l")
-	defer fmt.Fprint(out, "\x1b[?25h")
-	draw(true)
-	buf := make([]byte, 16)
-	for {
-		n, err := in.Read(buf)
-		if err != nil || n == 0 {
-			clear()
-			return nil, false
-		}
-		switch key := string(buf[:n]); key {
-		case "\x1b[A", "\x1bOA", "k":
-			sel = (sel - 1 + len(items)) % len(items)
-		case "\x1b[B", "\x1bOB", "j":
-			sel = (sel + 1) % len(items)
-		case " ", "x":
-			ticked[sel] = !ticked[sel]
-		case "a":
-			all := !slices.Contains(ticked, false)
-			for i := range ticked {
-				ticked[i] = !all
-			}
-		case "\r", "\n":
-			clear()
-			var out []int
-			for i, t := range ticked {
-				if t {
-					out = append(out, i)
-				}
-			}
-			return out, true
-		case "\x1b", "q", "\x03":
-			clear()
-			return nil, false
-		}
-		draw(false)
-	}
 }
 
 // ---- spinner ----

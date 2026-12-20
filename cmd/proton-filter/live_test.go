@@ -280,7 +280,7 @@ func TestLive_DryRunNeverWrites(t *testing.T) {
 				}
 
 				// The command always deletes; a dry run must still write nothing.
-				args := []string{"--dry-run", "--filters-dir", l.writeDir(sc.local)}
+				args := []string{"--to", "proton", "--dry-run", "--filters-dir", l.writeDir(sc.local)}
 				if sc.want == nil {
 					// The offline check would stop it before Proton sees it.
 					args = append(args, "--skip-lint")
@@ -360,7 +360,7 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	// rename on a free plan: the delete must free the only slot before the
 	// create.
 	other := l.prefix + "other"
-	if exit := runSync([]string{"--no-confirm", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
+	if exit := runSync([]string{"--to", "proton", "--no-confirm", "--filters-dir", l.writeDir(map[string]string{other: script("one")})}); exit != 0 {
 		t.Fatalf("sync cloud --no-confirm exited %d", exit)
 	}
 	if l.find(name) != nil {

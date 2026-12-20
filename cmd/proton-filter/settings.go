@@ -6,26 +6,29 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 )
 
-// settings are kept in one JSON file, for every profile.
+// settings are kept in one JSON file per profile, in the profile's folder:
+//
+//	<app folder>/<profile>/settings.json
+//	<app folder>/<profile>/filters
+//	<app folder>/<profile>/backups
 type settings struct {
-	// BackupDir holds the backups made before each sync.
+	// FiltersDir holds the .sieve files, unless --filters-dir says otherwise.
+	FiltersDir string `json:"filters_dir"`
+	// BackupDir holds the backups made before each change.
 	BackupDir string `json:"backup_dir"`
-	// BackupsKept is how many backups to keep per profile and side; 0 turns
-	// backups off.
+	// BackupsKept is how many backups to keep per side, at least 1:
+	// every change makes a backup.
 	BackupsKept int `json:"backups_kept"`
 }
 
-// appDir is where settings and, by default, backups live. A variable so
+// appDir is the app's folder; every profile has a folder in it. A variable so
 // tests can move it.
 var appDir = func() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -35,33 +38,52 @@ var appDir = func() (string, error) {
 	return filepath.Join(dir, "proton-filter"), nil
 }
 
-func settingsFile() (string, error) {
+// profileDir is the folder of one profile.
+func profileDir(profile string) (string, error) {
 	dir, err := appDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, profile), nil
+}
+
+func settingsFile(profile string) (string, error) {
+	dir, err := profileDir(profile)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "settings.json"), nil
 }
 
-func defaultSettings() (settings, error) {
-	dir, err := appDir()
+func defaultSettings(profile string) (settings, error) {
+	dir, err := profileDir(profile)
 	if err != nil {
 		return settings{}, err
 	}
-	return settings{BackupDir: filepath.Join(dir, "backups"), BackupsKept: 10}, nil
+	return settings{FiltersDir: filepath.Join(dir, "filters"), BackupDir: filepath.Join(dir, "backups"), BackupsKept: 10}, nil
 }
 
-func loadSettings() (settings, error) {
-	s, err := defaultSettings()
+func loadSettings(profile string) (settings, error) {
+	s, err := defaultSettings(profile)
 	if err != nil {
 		return s, err
 	}
-	file, err := settingsFile()
+	file, err := settingsFile(profile)
 	if err != nil {
 		return s, err
 	}
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
+		// Before profiles had their own settings, one file held how many
+		// backups to keep.
+		if app, aerr := appDir(); aerr == nil {
+			if old, rerr := os.ReadFile(filepath.Join(app, "settings.json")); rerr == nil {
+				var legacy settings
+				if json.Unmarshal(old, &legacy) == nil && legacy.BackupsKept >= 1 {
+					s.BackupsKept = legacy.BackupsKept
+				}
+			}
+		}
 		return s, nil
 	}
 	if err != nil {
@@ -70,15 +92,21 @@ func loadSettings() (settings, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return s, fmt.Errorf("reading %s: %w", file, err)
 	}
+	d, _ := defaultSettings(profile)
+	if s.BackupsKept < 1 {
+		s.BackupsKept = d.BackupsKept
+	}
 	if s.BackupDir == "" {
-		d, _ := defaultSettings()
 		s.BackupDir = d.BackupDir
+	}
+	if s.FiltersDir == "" {
+		s.FiltersDir = d.FiltersDir
 	}
 	return s, nil
 }
 
-func saveSettings(s settings) error {
-	file, err := settingsFile()
+func saveSettings(profile string, s settings) error {
+	file, err := settingsFile(profile)
 	if err != nil {
 		return err
 	}
@@ -95,10 +123,10 @@ func saveSettings(s settings) error {
 // setSetting changes one setting by its command-line name.
 func setSetting(s *settings, key, value string) error {
 	switch key {
-	case "backup-path":
+	case "filters-path", "backup-path":
 		value = strings.TrimSpace(value)
 		if value == "" {
-			return errors.New("backup-path can't be empty")
+			return fmt.Errorf("%s can't be empty", key)
 		}
 		if strings.HasPrefix(value, "~/") {
 			home, err := os.UserHomeDir()
@@ -111,15 +139,19 @@ func setSetting(s *settings, key, value string) error {
 		if err != nil {
 			return err
 		}
-		s.BackupDir = abs
+		if key == "filters-path" {
+			s.FiltersDir = abs
+		} else {
+			s.BackupDir = abs
+		}
 	case "backups-kept":
 		n, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil || n < 0 {
-			return fmt.Errorf("backups-kept must be a whole number, 0 or more (0 turns backups off); got %q", value)
+		if err != nil || n < 1 {
+			return fmt.Errorf("backups-kept must be a whole number, 1 or more: every change makes a backup; got %q", value)
 		}
 		s.BackupsKept = n
 	default:
-		return fmt.Errorf("unknown setting %q; settings are backup-path and backups-kept", key)
+		return fmt.Errorf("unknown setting %q; settings are filters-path, backup-path and backups-kept", key)
 	}
 	return nil
 }
@@ -137,47 +169,49 @@ func runSettings(args []string) int {
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	s, err := loadSettings()
+	profile := common.account()
+	s, err := loadSettings(profile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	file, _ := settingsFile()
+	file, _ := settingsFile(profile)
 
-	switch rest := fs.Args(); {
+	switch rest := common.args; {
 	case len(rest) == 2:
 		if err := setSetting(&s, rest[0], rest[1]); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
 		}
-		if err := saveSettings(s); err != nil {
+		if err := saveSettings(profile, s); err != nil {
 			fmt.Fprintf(os.Stderr, "error: saving settings: %v\n", err)
 			return 1
 		}
-		printSettings(s, file)
+		printSettings(profile, s, file)
 		return 0
 	case len(rest) != 0:
-		fmt.Fprintf(os.Stderr, "error: use '%s settings <backup-path|backups-kept> <value>'\n", prog())
+		fmt.Fprintf(os.Stderr, "error: use '%s settings <filters-path|backup-path|backups-kept> <value>'\n", prog())
 		return 1
 	case !interactive():
-		printSettings(s, file)
+		printSettings(profile, s, file)
 		return 0
 	}
 
 	for {
-		header := []string{heading("Settings"), "\x1b[2m" + file + "\x1b[0m", ""}
+		header := []string{heading("Settings for profile " + profile), dim(file), ""}
 		rows := []row{
-			{text: fmt.Sprintf("backup-path    %s", s.BackupDir)},
-			{text: fmt.Sprintf("backups-kept   %d", s.BackupsKept)},
+			{text: fmt.Sprintf("filters-path    %s", s.FiltersDir)},
+			{text: fmt.Sprintf("backup-path     %s", s.BackupDir)},
+			{text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
 			{},
 			{text: "Back"},
 		}
 		i, _, ok := showScreen(header, rows)
-		if !ok || i == 3 {
+		if !ok || i == 4 {
 			skipPause = true
 			return 0
 		}
-		key := []string{"backup-path", "backups-kept"}[i]
+		key := []string{"filters-path", "backup-path", "backups-kept"}[i]
 		value, err := readLine(key + " (empty keeps it): ")
 		if err != nil || strings.TrimSpace(value) == "" {
 			continue
@@ -186,69 +220,46 @@ func runSettings(args []string) int {
 			fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
 			continue
 		}
-		if err := saveSettings(s); err != nil {
+		if err := saveSettings(profile, s); err != nil {
 			fmt.Fprintf(os.Stderr, "error: saving settings: %v\n\n", err)
 			continue
 		}
 	}
 }
 
-func printSettings(s settings, file string) {
+func printSettings(profile string, s settings, file string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
+	fmt.Fprintf(w, "profile\t%s\n", profile)
+	fmt.Fprintf(w, "filters-path\t%s\n", s.FiltersDir)
 	fmt.Fprintf(w, "backup-path\t%s\n", s.BackupDir)
 	fmt.Fprintf(w, "backups-kept\t%d\n", s.BackupsKept)
 	_ = w.Flush()
 	fmt.Println(dim("\nSaved in " + file + ". Change one with 'settings <name> <value>'."))
 }
 
-// ---- backups ----
-
-// now is a variable so tests can fix the time.
-var now = time.Now
-
-// backupDir is where a backup of side ("cloud" or "local") made now goes,
-// or "" when backups are off.
-func backupDir(s settings, profile, side string) string {
-	if s.BackupsKept <= 0 {
-		return ""
+// resolveDir is the folder of .sieve files: the --filters-dir flag if given,
+// otherwise the filters-path setting, which is created if missing.
+func resolveDir(flagValue, profile string) (string, bool) {
+	if flagValue != "" {
+		return flagValue, true
 	}
-	return filepath.Join(s.BackupDir, profile, side, now().Format("20060102-150405"))
+	s, err := loadSettings(profile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
+		return "", false
+	}
+	// The folder in the settings is the app's own: make it if it's missing.
+	if err := os.MkdirAll(s.FiltersDir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "error: creating the filters folder: %v\n", err)
+		return "", false
+	}
+	return s.FiltersDir, true
 }
 
-// writeBackup saves scripts (name → script) to dir, then removes the oldest
-// backups beyond the number kept.
-func writeBackup(dir string, kept int, scripts map[string]string) error {
-	if dir == "" {
-		return nil
+// account names the profile whose folder and settings a command uses.
+func (c *commonFlags) account() string {
+	if os.Getenv("PROTON_ACCESS_TOKEN") != "" {
+		return "access-token"
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	for name, script := range scripts {
-		file, err := fileName(name)
-		if err != nil {
-			file = url.PathEscape(name) + ".sieve"
-		}
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
-			return err
-		}
-	}
-	entries, err := os.ReadDir(filepath.Dir(dir))
-	if err != nil {
-		return err
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	slices.Sort(names)
-	for len(names) > kept {
-		if err := os.RemoveAll(filepath.Join(filepath.Dir(dir), names[0])); err != nil {
-			return err
-		}
-		names = names[1:]
-	}
-	return nil
+	return c.profile
 }

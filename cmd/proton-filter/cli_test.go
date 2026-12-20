@@ -28,12 +28,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "lint", "list", "fetch", "sync", "settings"} {
+		for _, name := range []string{"login", "lint", "list", "copy", "delete", "sync", "settings"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  filter:", "  current:", "  update:"} {
+		for _, gone := range []string{"  check:", "  filter:", "  current:", "  update:", "  fetch:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -44,13 +44,13 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 func TestHelp_PerCommand(t *testing.T) {
 	setup(t, &fakeAPI{})
 	want := map[string][]string{
-		"login":      {"--password", "PROTON_USERNAME"},
-		"lint":       {"--filters-dir <dir>"},
-		"list":       {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
-		"fetch":      {"--all", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
-		"sync cloud": {"--dry-run", "--skip-lint", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
-		"sync local": {"--dry-run", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
-		"settings":   {"backup-path", "backups-kept"},
+		"login":    {"--password", "PROTON_USERNAME"},
+		"lint":     {"--filters-dir <dir>"},
+		"list":     {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
+		"copy":     {"--from <side>", "--to <side>", "--all", "--dry-run", "--no-confirm", "--skip-lint", "--filters-dir <dir>"},
+		"delete":   {"--from <side>", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
+		"sync":     {"--from <side>", "--to <side>", "--dry-run", "--skip-lint", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
+		"settings": {"filters-path", "backup-path", "backups-kept"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -78,7 +78,7 @@ func TestHelp_PerCommand(t *testing.T) {
 func TestDispatch_OldFilterCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}} {
+	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"fetch"}, {"update"}, {"sync", "cloud"}, {"sync", "local"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -88,100 +88,124 @@ func TestDispatch_OldFilterCommands(t *testing.T) {
 func TestDispatch_Unknown(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "cloud", "--nope"}, {"sync", "cloud", "--delete"}, {"sync", "cloud", "--yes"}, {"update", "bogus"}, {"update", "cloud"}, {"update", "local"}, {"sync", "local", "extra"}, {"check"}, {"current"}, {"filter"}} {
+	for _, args := range [][]string{{"bogus"}, {"help", "bogus"}, {"sync", "--to", "proton", "--nope"}, {"sync", "--to", "proton", "--delete"}, {"sync", "--to", "proton", "--yes"}, {"sync", "--to", "proton", "extra"}, {"sync"}, {"sync", "--from", "local", "--to", "local"}, {"sync", "--to", "mars"}, {"copy", "--no-delete"}, {"delete", "--to", "local"}, {"check"}, {"current"}, {"filter"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
 	}
 }
 
-// Every menu entry that runs something is a command line that runs as typed.
+// keys feeds one key per Read, as a terminal does.
+type keys []string
+
+func (k *keys) Read(p []byte) (int, error) {
+	if len(*k) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, (*k)[0])
+	*k = (*k)[1:]
+	return n, nil
+}
+
+// Every menu entry is a command line that runs as typed.
 func TestMenu_EntriesAreCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	var walk func(items []menuItem)
-	walk = func(items []menuItem) {
-		for _, m := range items {
-			if m.gap() {
-				continue
-			}
-			if m.sub != nil {
-				if m.args != nil {
-					t.Errorf("menu entry %q has both a submenu and a command", m.label)
-				}
-				walk(m.sub)
-				continue
-			}
-			if len(m.args) == 0 || commandFor(m.args) == nil || commandFor(m.args).run == nil {
+	var shown []string
+	for _, m := range menu {
+		switch {
+		case m.gap():
+			shown = append(shown, "")
+		case m.group != "":
+			shown = append(shown, "["+m.group+"]")
+		case len(m.args) == 0:
+			shown = append(shown, m.label)
+		default:
+			shown = append(shown, m.label)
+			cmd := commandFor(m.args)
+			if cmd == nil || cmd.run == nil {
 				t.Fatalf("menu entry %q: no such command %v", m.label, m.args)
 			}
 			// Flags parse in order, so a bad one fails before --help is reached.
 			if exit := dispatch(append(append([]string{}, m.args...), "--help")); exit != 0 {
 				t.Errorf("menu entry %q: %v doesn't parse", m.label, m.args)
 			}
-		}
-	}
-	walk(menu)
-
-	var top []string
-	for _, m := range menu {
-		top = append(top, m.label)
-	}
-	want := []string{"login", "", "lint", "list", "dry-run", "", "fetch", "", "Sync to cloud", "Sync to local", "", "settings"}
-	if !slices.Equal(top, want) {
-		t.Errorf("main menu = %q, want %q", top, want)
-	}
-}
-
-// answer makes choose pick the given entries, in order, by label.
-func answer(t *testing.T, picks ...string) *[]string {
-	t.Helper()
-	var titles []string
-	old := choose
-	t.Cleanup(func() { choose = old })
-	choose = func(title string, items []string) (int, bool) {
-		titles = append(titles, title)
-		if len(picks) == 0 {
-			return 0, false
-		}
-		want := picks[0]
-		picks = picks[1:]
-		for i, item := range items {
-			if strings.HasPrefix(item, want) {
-				return i, true
+			if m.description() == "" {
+				t.Errorf("menu entry %q has no description", m.label)
 			}
 		}
-		t.Fatalf("%q: no entry %q in %q", title, want, items)
-		return 0, false
 	}
-	return &titles
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "", "quit"}
+	if !slices.Equal(shown, want) {
+		t.Errorf("menu = %q, want %q", shown, want)
+	}
 }
 
-func TestMenuChoice(t *testing.T) {
-	for _, tt := range []struct {
-		picks []string
-		want  []string
-	}{
-		{[]string{"login", "qr"}, []string{"login"}},
-		{[]string{"login", "password"}, []string{"login", "--password"}},
-		{[]string{"lint"}, []string{"lint"}},
-		{[]string{"list"}, []string{"list"}},
-		{[]string{"dry-run"}, []string{"sync", "cloud", "--dry-run"}},
-		{[]string{"fetch"}, []string{"fetch"}},
-		{[]string{"settings"}, []string{"settings"}},
-		{[]string{"Sync to cloud"}, []string{"sync", "cloud"}},
-		{[]string{"Sync to local"}, []string{"sync", "local"}},
-		{[]string{"login", "back", "list"}, []string{"list"}},
-	} {
-		answer(t, tt.picks...)
-		got, ok := menuChoice(menu, "What do you want to run?")
-		if !ok || !slices.Equal(got, tt.want) {
-			t.Errorf("%v: got %v, %v; want %v", tt.picks, got, ok, tt.want)
+func TestMenu_Layout(t *testing.T) {
+	colour = false
+	rows := menuRows(menu, "settings")
+	var text []string
+	for _, r := range rows {
+		text = append(text, plain(r.text))
+	}
+	for _, want := range []string{"[sync]", "sync to proton  Sync local filters to Proton", "sync local      Sync local filters with Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
+		if !slices.Contains(text, want) {
+			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}
 	}
-	answer(t, "quit")
-	if _, ok := menuChoice(menu, "What do you want to run?"); ok {
-		t.Error("quit chose something")
+	if rows[0].text != "" || !rows[1].title || rows[1].selectable() {
+		t.Errorf("the menu should start with a gap, then a title that can't be chosen: %+v", rows[:2])
+	}
+	for _, r := range rows {
+		if r.focus != (plain(r.text) == "settings        Show or change settings") {
+			t.Errorf("focus on %q", r.text)
+		}
+	}
+}
+
+// menuAnswers makes the menu pick entries by label, then quit.
+func menuAnswers(t *testing.T, labels ...string) {
+	t.Helper()
+	old := showScreen
+	t.Cleanup(func() { showScreen = old })
+	showScreen = func(header []string, rows []row) (int, []row, bool) {
+		if len(labels) == 0 {
+			return -1, rows, false
+		}
+		want := labels[0]
+		labels = labels[1:]
+		for i, r := range rows {
+			if r.selectable() && strings.HasPrefix(plain(r.text), want) {
+				return i, rows, true
+			}
+		}
+		t.Fatalf("no menu entry %q", want)
+		return -1, rows, false
+	}
+}
+
+func TestRunMenu(t *testing.T) {
+	setup(t, &fakeAPI{})
+	captureHelp(t)
+	colour = false
+	var ran []string
+	oldWait := waitForKey
+	waitForKey = func() { ran = append(ran, "wait") }
+	t.Cleanup(func() { waitForKey = oldWait })
+
+	// A command runs, the menu waits for a key, and comes back; quit ends.
+	menuAnswers(t, "lint", "quit")
+	if exit := runMenu(); exit != 0 {
+		t.Errorf("exit = %d", exit)
+	}
+	if !slices.Equal(ran, []string{"wait"}) {
+		t.Errorf("after a command the menu did %v, want one wait", ran)
+	}
+
+	// Esc quits.
+	menuAnswers(t)
+	if exit := runMenu(); exit != 0 {
+		t.Errorf("esc: exit = %d", exit)
 	}
 }
 
@@ -202,55 +226,11 @@ func TestSync_NothingToDoDoesntAsk(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "old.sieve"), []byte("keep;"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	titles := answer(t)
-	if exit := runSync([]string{"--filters-dir", dir}); exit != 0 {
+	seen := screenAnswers(t)
+	if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
 		t.Errorf("exit = %d", exit)
 	}
-	if len(*titles) != 0 || len(f.mutations()) != 0 {
-		t.Errorf("asked %q, mutations %v", *titles, f.mutations())
-	}
-}
-
-// keys feeds one key per Read, as a terminal does.
-type keys []string
-
-func (k *keys) Read(p []byte) (int, error) {
-	if len(*k) == 0 {
-		return 0, io.EOF
-	}
-	n := copy(p, (*k)[0])
-	*k = (*k)[1:]
-	return n, nil
-}
-
-func TestPick(t *testing.T) {
-	items := []string{"a", "b", "c"}
-	for _, tt := range []struct {
-		name string
-		keys keys
-		want int
-		ok   bool
-	}{
-		{"enter picks the first", keys{"\r"}, 0, true},
-		{"down twice", keys{"\x1b[B", "\x1b[B", "\r"}, 2, true},
-		{"j and k", keys{"j", "j", "k", "\r"}, 1, true},
-		{"up wraps to the last", keys{"\x1b[A", "\r"}, 2, true},
-		{"down wraps to the first", keys{"\x1b[B", "\x1b[B", "\x1b[B", "\r"}, 0, true},
-		{"other keys are ignored", keys{"x", "\x1b[C", "\r"}, 0, true},
-		{"esc cancels", keys{"\x1b[B", "\x1b"}, 0, false},
-		{"q cancels", keys{"q"}, 0, false},
-		{"ctrl+c cancels", keys{"\x03"}, 0, false},
-		{"end of input cancels", keys{"\x1b[B"}, 0, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var out bytes.Buffer
-			got, ok := pick(&tt.keys, &out, "title", items)
-			if got != tt.want || ok != tt.ok {
-				t.Errorf("pick = %d, %v; want %d, %v", got, ok, tt.want, tt.ok)
-			}
-			if !strings.HasSuffix(out.String(), "\x1b[?25h") {
-				t.Error("the cursor isn't shown again")
-			}
-		})
+	if len(*seen) != 0 || len(f.mutations()) != 0 {
+		t.Errorf("asked %v, mutations %v", len(*seen), f.mutations())
 	}
 }
