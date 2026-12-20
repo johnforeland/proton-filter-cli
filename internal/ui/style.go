@@ -35,7 +35,7 @@ func (st Styler) Heading(s string) string { return st.Paint("1;4;33", s) }
 
 // Colours for the three kinds of change.
 func (st Styler) Create(s string) string { return st.Paint("92", s) }
-func (st Styler) Update(s string) string { return st.Paint("32", s) }
+func (st Styler) Update(s string) string { return st.Paint("38;5;39", s) }
 func (st Styler) Delete(s string) string { return st.Paint("31", s) }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
