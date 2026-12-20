@@ -449,10 +449,26 @@ func runMenu() int {
 		if !ok {
 			return 0
 		}
-		fmt.Fprintf(os.Stderr, "$ %s %s\n", prog(), strings.Join(args, " "))
+		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
 		dispatch(args)
 		fmt.Fprintln(os.Stderr)
+		waitForKey()
+		fmt.Fprintln(os.Stderr)
 	}
+}
+
+// waitForKey keeps a command's output on screen until the person presses a
+// key, so the menu doesn't push it away. A variable so tests can skip it.
+var waitForKey = func() {
+	fmt.Fprint(os.Stderr, "\x1b[2mPress any key to continue…\x1b[0m")
+	defer fmt.Fprint(os.Stderr, "\r\x1b[K")
+	fd := int(os.Stdin.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return
+	}
+	defer term.Restore(fd, state)
+	_, _ = os.Stdin.Read(make([]byte, 16))
 }
 
 // menuChoice walks the menu from items and returns the chosen command line.
