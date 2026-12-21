@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func applies(f *fakeAPI) []string {
+	var out []string
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "APPLY") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestRun_Named(t *testing.T) {
+	f := signedIn(t)
+	dir := dirWith(t, map[string]string{"mine": "stop;"})
+
+	for _, args := range [][]string{
+		{"nope", "--no-confirm"},
+		{"mine", "--no-confirm"}, // only exists locally
+		{"old", "--all"},
+		{"old"}, // no terminal, no --no-confirm
+		{},      // nothing named, no terminal
+		{"old", "--dry-run"},
+	} {
+		want := 1
+		if slices.Contains(args, "--dry-run") {
+			want = 0
+		}
+		out := stdout(t, func() {
+			if exit := runCmd(append(args, "--filters-dir", dir)); exit != want {
+				t.Errorf("%v: exit = %d, want %d", args, exit, want)
+			}
+		})
+		if want == 0 && !strings.Contains(out, "every email in every existing folder") {
+			t.Errorf("dry run lacks the notice:\n%s", out)
+		}
+	}
+	if a := applies(f); len(a) != 0 {
+		t.Errorf("errors or a dry run applied: %v", a)
+	}
+
+	stdout(t, func() {
+		if exit := runCmd([]string{"old", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if a := applies(f); !slices.Equal(a, []string{"APPLY 1"}) {
+		t.Errorf("applies = %v", a)
+	}
+	stdout(t, func() {
+		if exit := runCmd([]string{"--all", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("--all: exit = %d", exit)
+		}
+	})
+	if a := applies(f); !slices.Equal(a, []string{"APPLY 1", "APPLY 1 all"}) {
+		t.Errorf("applies = %v", a)
+	}
+}
+
+func TestRun_AllSkipsDisabled(t *testing.T) {
+	f := signedIn(t)
+	f.disabled = true
+	dir := dirWith(t, nil)
+	out := stdout(t, func() {
+		if exit := runCmd([]string{"--all", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if len(applies(f)) != 0 || !strings.Contains(out, "Nothing to run") {
+		t.Errorf("applies %v, output %q", applies(f), out)
+	}
+	stdout(t, func() {
+		if exit := runCmd([]string{"old", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("disabled and named: exit = %d, want 1", exit)
+		}
+	})
+}
+
+func TestRun_Grid(t *testing.T) {
+	f := signedIn(t)
+	atTerminal(t)
+	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
+
+	// Cancel runs nothing.
+	gridAnswers(t, gridStep{press: "Cancel"})
+	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
+	if len(applies(f)) != 0 {
+		t.Errorf("cancel applied: %v", applies(f))
+	}
+
+	shown := gridAnswers(t, gridStep{tick: [][2]string{{"old", "Run"}}, press: "Go to confirmation"})
+	screens := screenAnswers(t, screenStep{choose: "Run now"})
+	stdout(t, func() {
+		if exit := runCmd([]string{"--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if a := applies(f); !slices.Equal(a, []string{"APPLY 1"}) {
+		t.Errorf("applies = %v", a)
+	}
+	if rows := (*shown)[0]; len(rows) != 2 || rows[0][0].Text != "All rules" {
+		t.Errorf("want All rules and the one filter on Proton, got %d rows", len(rows))
+	}
+	confirm := plain(strings.Join((*screens)[0].header, "\n"))
+	for _, want := range []string{"Confirm run", "Run: 1 rule (old)", "every email in every existing folder"} {
+		if !strings.Contains(confirm, want) {
+			t.Errorf("%q is missing from the confirmation:\n%s", want, confirm)
+		}
+	}
+
+	// All rules runs every enabled filter.
+	gridAnswers(t, gridStep{tick: [][2]string{{"All rules", "Run"}}, press: "Go to confirmation"})
+	screenAnswers(t, screenStep{choose: "Run now"})
+	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
+	if a := applies(f); !slices.Equal(a, []string{"APPLY 1", "APPLY 1 all"}) {
+		t.Errorf("applies = %v", a)
+	}
+
+	// Back from the confirmation runs nothing more.
+	gridAnswers(t, gridStep{tick: [][2]string{{"old", "Run"}}, press: "Go to confirmation"})
+	screenAnswers(t, screenStep{choose: "Back"})
+	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
+	if len(applies(f)) != 2 {
+		t.Errorf("back applied: %v", applies(f))
+	}
+}

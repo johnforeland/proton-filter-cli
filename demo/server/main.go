@@ -139,6 +139,22 @@ func (s *store) handler() http.Handler {
 	mux.HandleFunc("PUT /mail/v4/filters/check", authed(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"Code": 1000, "Issues": []any{}})
 	}))
+	mux.HandleFunc("POST /mail/v4/messages/apply-filters", authed(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ FilterIDs []string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, 400, "Bad request")
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, id := range in.FilterIDs {
+			if s.find(id) < 0 {
+				fail(w, 404, "Filter does not exist")
+				return
+			}
+		}
+		reply(w, 200, map[string]any{"Code": 1000})
+	}))
 	mux.HandleFunc("POST /mail/v4/filters", authed(func(w http.ResponseWriter, r *http.Request) {
 		in, ok := read(w, r)
 		if !ok {

@@ -18,8 +18,9 @@ const DefaultAPIBase = "https://mail.proton.me/api"
 // It should return a fresh access token or an error.
 type TokenRefreshFunc func() (newAccessToken string, err error)
 
-// Client is an HTTP client scoped exclusively to /mail/v4/filters endpoints.
-// No other Proton API paths are reachable through this type.
+// Client is an HTTP client scoped to /mail/v4/filters endpoints, plus
+// /mail/v4/messages/apply-filters. No other Proton API paths are reachable
+// through this type.
 type Client struct {
 	baseURL     string
 	uid         string

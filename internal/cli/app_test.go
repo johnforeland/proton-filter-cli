@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,6 +31,8 @@ type fakeAPI struct {
 	onList func()
 	// empty serves no filters at all.
 	empty bool
+	// disabled serves the filter switched off.
+	disabled bool
 }
 
 func (f *fakeAPI) mutations() []string {
@@ -92,7 +95,24 @@ func setup(t *testing.T, f *fakeAPI) {
 			_, _ = w.Write([]byte(`{"Code":1000,"Filters":[],"Filter":{"ID":"2"}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":1,"Sieve":"keep;"}],"Filter":{"ID":"2"}}`))
+		status := 1
+		if f.disabled {
+			status = 0
+		}
+		_, _ = fmt.Fprintf(w, `{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":%d,"Sieve":"keep;"}],"Filter":{"ID":"2"}}`, status)
+	})
+	mux.HandleFunc("POST /mail/v4/messages/apply-filters", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			FilterIDs  []string
+			AllFilters int
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		call := "APPLY " + strings.Join(req.FilterIDs, ",")
+		if req.AllFilters == 1 {
+			call += " all"
+		}
+		f.calls = append(f.calls, call)
+		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/check", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Code":1000,"Issues":[]}`))

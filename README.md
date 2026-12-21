@@ -60,11 +60,14 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `list` | Compare the filters on Proton with local ones |
 | `copy` | Copy chosen filters between local files and Proton |
 | `delete` | Delete chosen filters locally, on Proton, or both |
+| `run` | Run filters on Proton on every email in every existing folder |
 | `restore` | Make a side match one of its backups again |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
 | `init` | Choose where filters and backups are stored |
 | `update` | Install the newest release |
+
+<img src="docs/demo-run.gif" width="800" alt="proton-filter run: All rules is ticked and the run on every email in every existing folder is confirmed" />
 
 ## Backups
 

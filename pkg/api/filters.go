@@ -128,6 +128,36 @@ func (c *Client) DeleteFilter(id string) error {
 	return nil
 }
 
+// applyFiltersRequest is the body for POST /mail/v4/messages/apply-filters.
+type applyFiltersRequest struct {
+	SearchContext *string  `json:"SearchContext"`
+	Version       *int     `json:"Version"`
+	Sieve         *string  `json:"Sieve"`
+	AllFilters    int      `json:"AllFilters"`
+	FilterIDs     []string `json:"FilterIDs"`
+	AllowList     int      `json:"AllowList"`
+	BlockList     int      `json:"BlockList"`
+	SpamList      int      `json:"SpamList"`
+}
+
+// ApplyFilters starts the filters with the given IDs on the mail already in
+// the mailbox, in every folder. all also sets AllFilters, for "every filter".
+// Proton works through it in the background.
+func (c *Client) ApplyFilters(ids []string, all bool) error {
+	body := applyFiltersRequest{FilterIDs: ids}
+	if all {
+		body.AllFilters = 1
+	}
+	resp, err := c.do(http.MethodPost, "/mail/v4/messages/apply-filters", body)
+	if err != nil {
+		return fmt.Errorf("apply filters: %w", err)
+	}
+	if err := readResponse(resp, nil); err != nil {
+		return fmt.Errorf("apply filters: %w", err)
+	}
+	return nil
+}
+
 // validateSieveRequest is the body for PUT /mail/v4/filters/check.
 type validateSieveRequest struct {
 	Sieve   string `json:"Sieve"`
