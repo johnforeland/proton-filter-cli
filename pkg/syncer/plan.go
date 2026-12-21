@@ -1,6 +1,8 @@
 package syncer
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -88,37 +90,74 @@ func PlanToLocal(local map[string]string, remote map[string]api.Filter) (*Plan, 
 	return p, nil
 }
 
-// LocalResult counts what ApplyToLocal did, and what went wrong.
-type LocalResult struct {
+// ApplyResult counts what ApplyToProton or ApplyToLocal did, and what went
+// wrong.
+type ApplyResult struct {
 	Created, Updated, Deleted int
 	Errors                    []error
 }
 
-// ApplyToLocal makes the plan's changes in dir, creating it if needed. A
-// change that fails is recorded and the rest go on.
-func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
+// LocalResult is the old name of ApplyResult.
+type LocalResult = ApplyResult
+
+// run makes one kind of change to each item. A change that fails is recorded
+// and the rest go on.
+func (r *ApplyResult) run(action Action, items []Item, do func(Item) error, done *int) {
+	for _, it := range items {
+		if err := do(it); err != nil {
+			r.Errors = append(r.Errors, fmt.Errorf("%s %q: %w", action, it.Name, err))
+			continue
+		}
+		*done++
+	}
+}
+
+// ApplyToProton makes exactly the plan's changes on Proton, deletes first.
+// remote is the listing the plan was made from: it gives each filter's ID and
+// status. Nothing is listed or planned again, so check the scripts first
+// (PlanToProton does).
+func ApplyToProton(p *Plan, remote map[string]api.Filter, client FilterClient) *ApplyResult {
+	res := &ApplyResult{}
+	do := func(action Action) func(Item) error {
+		return func(it Item) error {
+			f, exists := remote[it.Name]
+			if !exists && action != ActionCreate {
+				return errors.New("no such filter on the server")
+			}
+			return apply(&Change{Action: action, Name: it.Name, ID: f.ID}, it.Source, f, client)
+		}
+	}
+	res.run(ActionDelete, p.Deletes, do(ActionDelete), &res.Deleted)
+	res.run(ActionCreate, p.Creates, do(ActionCreate), &res.Created)
+	res.run(ActionUpdate, p.Updates, do(ActionUpdate), &res.Updated)
+	return res
+}
+
+// ApplyToLocal makes the plan's changes in dir, creating it if needed,
+// deletes first: on a file system that ignores case, renaming "spam" to "Spam"
+// would otherwise delete the new file. A create never overwrites a file.
+func ApplyToLocal(dir string, p *Plan) (*ApplyResult, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	res := &LocalResult{}
-	write := func(it Item) error {
-		file, err := sieve.FileName(it.Name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dir, file), []byte(strings.TrimRight(it.Source, "\n")+"\n"), 0o644)
-	}
-	run := func(items []Item, do func(Item) error, done *int) {
-		for _, it := range items {
-			if err := do(it); err != nil {
-				res.Errors = append(res.Errors, err)
-				continue
+	res := &ApplyResult{}
+	write := func(flag int) func(Item) error {
+		return func(it Item) error {
+			file, err := sieve.FileName(it.Name)
+			if err != nil {
+				return err
 			}
-			*done++
+			f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|flag, 0o644)
+			if err != nil {
+				return err
+			}
+			_, err = f.WriteString(strings.TrimRight(it.Source, "\n") + "\n")
+			return errors.Join(err, f.Close())
 		}
 	}
-	run(p.Creates, write, &res.Created)
-	run(p.Updates, write, &res.Updated)
-	run(p.Deletes, func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }, &res.Deleted)
+	remove := func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }
+	res.run(ActionDelete, p.Deletes, remove, &res.Deleted)
+	res.run(ActionCreate, p.Creates, write(os.O_EXCL), &res.Created)
+	res.run(ActionUpdate, p.Updates, write(os.O_TRUNC), &res.Updated)
 	return res, nil
 }

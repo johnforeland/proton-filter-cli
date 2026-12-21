@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
@@ -44,14 +45,6 @@ func (p *syncPlan) filtered(want choices) *syncPlan {
 }
 
 func filters(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "filter", "filters")) }
-
-func names(items []item) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = it.Name
-	}
-	return out
-}
 
 // details is a table with a column each for Create, Update and Delete, and
 // the filters under them; updates show how many lines differ.
@@ -138,15 +131,9 @@ func runSync(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	_ = src
 	toProton := dst == sideProton
 
-	set, err := loadSettings(common.account())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
-		return 1
-	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	set, dir, ok := loadContext(common, *filtersDir)
 	if !ok {
 		return 1
 	}
@@ -198,11 +185,8 @@ func runSync(args []string) int {
 		fmt.Print(plan.filtered(want).details())
 		return 0
 	}
-	backup := backupDir(set, plan.dest())
-
 	if !*noConfirm {
-		if !d.interactive() {
-			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
+		if !canAsk("changed") {
 			return 1
 		}
 		var go_ bool
@@ -222,59 +206,43 @@ func runSync(args []string) int {
 		}
 	}
 
-	// Back up the side that changes, and stop if that fails.
-	before := local
-	if toProton {
-		before = map[string]string{}
-		for n, f := range remote {
-			before[n] = f.Sieve
-		}
+	// Back up the side that changes, if it is still as listed.
+	current := both{local, remote}
+	sides := []string{plan.dest()}
+	if !unchanged(client, dir, current, sides) {
+		return 1
 	}
-	if err := writeBackup(backup, set.BackupsKept, before, plan.filtered(want).event(common.account(), dir)); err != nil {
-		fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", plan.dest(), err)
+	dirs := backups(set, sides)
+	if !writeBackups(set, dirs, current, map[string]event{plan.dest(): plan.filtered(want).event(common.account(), dir)}) {
 		return 1
 	}
 
 	var exit int
 	if toProton {
-		exit = applyToProton(local, client, want)
+		exit = applyToProton(plan.filtered(want), remote, client)
 	} else {
-		exit = applyToLocal(plan, dir, want)
+		exit = applyToLocal(plan.filtered(want), dir)
 	}
-	backedUp(map[string]string{plan.dest(): backup})
+	backedUp(dirs)
 	return exit
 }
 
-func applyToProton(local map[string]string, client syncer.FilterClient, want choices) int {
+func applyToProton(p *syncPlan, remote map[string]api.Filter, client syncer.FilterClient) int {
 	spin("Changing filters on Proton Mail…")
-	result, err := syncer.Sync(local, client, syncer.Options{Delete: want.delete, NoCreate: !want.create, NoUpdate: !want.update, AllowEmpty: true})
+	res := syncer.ApplyToProton(p.Plan, remote, client)
 	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
-		return 1
-	}
-	counts := map[syncer.Action]int{}
-	for _, c := range result.Changes {
-		if c.Err == nil {
-			counts[c.Action]++
-		}
-	}
 	fmt.Printf("Created %s, updated %s, deleted %s on Proton Mail.\n",
-		filters(counts[syncer.ActionCreate]), filters(counts[syncer.ActionUpdate]), filters(counts[syncer.ActionDelete]))
-	return reportErrors(result)
+		filters(res.Created), filters(res.Updated), filters(res.Deleted))
+	return reportErrors(res.Errors)
 }
 
-func applyToLocal(p *syncPlan, dir string, want choices) int {
-	res, err := syncer.ApplyToLocal(dir, p.filtered(want).Plan)
+func applyToLocal(p *syncPlan, dir string) int {
+	res, err := syncer.ApplyToLocal(dir, p.Plan)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	exit := 0
-	for _, e := range res.Errors {
-		fmt.Fprintf(os.Stderr, "error: %v\n", e)
-		exit = 1
-	}
+	exit := reportErrors(res.Errors)
 	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", filters(res.Created), filters(res.Updated), filters(res.Deleted), dir)
 	return exit
 }

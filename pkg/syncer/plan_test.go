@@ -3,6 +3,7 @@ package syncer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -51,5 +52,64 @@ func TestPlanToLocal_AndApply(t *testing.T) {
 func TestPlanToLocal_RefusesUnsafeNames(t *testing.T) {
 	if _, err := PlanToLocal(nil, map[string]api.Filter{"../x": {Name: "../x"}}); err == nil {
 		t.Error("an unsafe name was accepted")
+	}
+}
+
+func TestApplyToLocal_CaseOnlyRename(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "spam.sieve"), []byte("keep;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := PlanToLocal(map[string]string{"spam": "keep;\n"}, map[string]api.Filter{"Spam": {Name: "Spam", Sieve: "keep;"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ApplyToLocal(dir, p)
+	if err != nil || len(res.Errors) != 0 {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "Spam.sieve")); err != nil || string(b) != "keep;\n" {
+		t.Errorf("Spam.sieve = %q, %v", b, err)
+	}
+}
+
+func TestApplyToLocal_CreateNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.sieve")
+	if err := os.WriteFile(file, []byte("mine;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ApplyToLocal(dir, &Plan{Creates: []Item{{Name: "a", Source: "keep;"}}})
+	if err != nil || len(res.Errors) != 1 || res.Created != 0 {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "mine;" {
+		t.Errorf("file = %q", b)
+	}
+}
+
+func TestPlanToLocal_IgnoresLineEndings(t *testing.T) {
+	p, err := PlanToLocal(map[string]string{"a": "a;\r\nb;\r\n"}, map[string]api.Filter{"a": {Name: "a", Sieve: "a;\nb;"}})
+	if err != nil || !p.Empty() {
+		t.Errorf("plan = %+v, %v; want nothing to change", p, err)
+	}
+}
+
+func TestApplyToProton_DeletesFirstAndKeepsStatus(t *testing.T) {
+	remote := map[string]api.Filter{"old": {ID: "1", Name: "old"}, "chg": {ID: "2", Name: "chg", Status: 0}}
+	mc := &mockClient{}
+	res := ApplyToProton(&Plan{
+		Creates: []Item{{Name: "new", Source: "keep;"}},
+		Updates: []Item{{Name: "chg", Source: "stop;"}},
+		Deletes: []Item{{Name: "old"}, {Name: "gone"}},
+	}, remote, mc)
+	if res.Created != 1 || res.Updated != 1 || res.Deleted != 1 || len(res.Errors) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if want := []string{"delete 1", "create new"}; !slices.Equal(mc.calls, want) {
+		t.Errorf("calls = %v, want %v", mc.calls, want)
+	}
+	if !slices.Equal(mc.updatedIDs, []string{"2"}) || !slices.Equal(mc.updatedStatus, []int{0}) {
+		t.Errorf("updated %v with status %v", mc.updatedIDs, mc.updatedStatus)
 	}
 }

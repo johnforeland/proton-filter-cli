@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
 // Action describes what the syncer will do for a given filter.
@@ -148,7 +148,7 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 	)
 	for _, name := range slices.Sorted(maps.Keys(local)) {
 		f, exists := remote[name]
-		if exists && strings.TrimSpace(local[name]) == strings.TrimSpace(f.Sieve) {
+		if exists && sieve.Same(local[name], f.Sieve) {
 			changes = append(changes, Change{Action: ActionSkip, Name: name, ID: f.ID})
 			continue
 		}

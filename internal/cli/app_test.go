@@ -33,6 +33,8 @@ type fakeAPI struct {
 	empty bool
 	// disabled serves the filter switched off.
 	disabled bool
+	// failWrites refuses every change to an existing filter.
+	failWrites bool
 }
 
 func (f *fakeAPI) mutations() []string {
@@ -119,10 +121,20 @@ func setup(t *testing.T, f *fakeAPI) {
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
+		if f.failWrites {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"Code":2000,"Error":"no"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1"}}`))
 	})
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
+		if f.failWrites {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"Code":2000,"Error":"no"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	srv := httptest.NewServer(mux)

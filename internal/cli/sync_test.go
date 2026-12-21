@@ -186,7 +186,7 @@ func TestSyncToProton_Flags(t *testing.T) {
 		t.Errorf("--no-delete --no-confirm: mutations = %v", m)
 	}
 
-	f = syncAtTerminal(t)
+	syncAtTerminal(t)
 	seen := screenAnswers(t, screenStep{choose: "Cancel"})
 	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir, "--no-create"}) })
 	if rows := (*seen)[0].rows; rows[0].On || !rows[2].On {
@@ -253,9 +253,9 @@ func TestSync_DetailsTable(t *testing.T) {
 
 func TestBackups_KeepsTheNewest(t *testing.T) {
 	root := t.TempDir()
-	for i, stamp := range []string{"20261201-000000", "20261202-000000", "20261203-000000"} {
+	for i, stamp := range []string{"20261201T000000Z", "20261202T000000Z", "20261203T000000Z"} {
 		dir := filepath.Join(root, "proton", stamp)
-		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, event{Event: "sync"}); err != nil {
+		if _, err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, event{Event: "sync"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -264,10 +264,10 @@ func TestBackups_KeepsTheNewest(t *testing.T) {
 	for _, e := range entries {
 		got = append(got, e.Name())
 	}
-	if want := []string{"20261202-000000", "20261203-000000"}; !slices.Equal(got, want) {
+	if want := []string{"20261202T000000Z", "20261203T000000Z"}; !slices.Equal(got, want) {
 		t.Errorf("backups = %v, want %v", got, want)
 	}
-	if _, err := os.Stat(filepath.Join(root, "proton", "20261203-000000", "event.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "proton", "20261203T000000Z", "event.json")); err != nil {
 		t.Errorf("no event.json in a backup: %v", err)
 	}
 }

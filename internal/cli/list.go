@@ -43,6 +43,11 @@ func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Clien
 	if !ok {
 		return both{}, nil, false
 	}
+	return connect(common, local)
+}
+
+// connect signs in and adds the filters on Proton Mail to the local ones.
+func connect(common *commonFlags, local map[string]string) (both, *api.Client, bool) {
 	client, ok := buildClient(common)
 	if !ok {
 		return both{}, nil, false

@@ -10,7 +10,6 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
@@ -37,10 +36,8 @@ func createColour(s string) string { return style().Create(s) }
 func updateColour(s string) string { return style().Update(s) }
 func deleteColour(s string) string { return style().Delete(s) }
 
-func plain(s string) string      { return ui.Plain(s) }
-func visibleLen(s string) int    { return ui.VisibleLen(s) }
-func termWidth() int             { return ui.TermWidth() }
-func fit(s string, n int) string { return ui.Fit(s, n) }
+func plain(s string) string { return ui.Plain(s) }
+func termWidth() int        { return ui.TermWidth() }
 
 // defaultShowGrid shows a grid on the terminal.
 func defaultShowGrid(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
@@ -126,10 +123,10 @@ func listRemote(client *api.Client) (map[string]api.Filter, bool) {
 	return byName, true
 }
 
-func reportErrors(result *syncer.Result) int {
-	if len(result.Errors) > 0 {
+func reportErrors(errs []error) int {
+	if len(errs) > 0 {
 		fmt.Fprintln(os.Stderr, "\nErrors:")
-		for _, e := range result.Errors {
+		for _, e := range errs {
 			fmt.Fprintf(os.Stderr, "  - %v\n", e)
 		}
 		return 1
