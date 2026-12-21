@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 )
 
-// allRules is the first row of the picker: it ticks every enabled filter.
-const allRules = "All rules"
+// allFilters is the first row of the picker: it ticks every enabled filter.
+const allFilters = "All filters"
 
 func runNotice() string {
 	return yellow("Runs on every email in every existing folder.")
@@ -62,11 +63,12 @@ func runCmd(args []string) int {
 		return 0
 	}
 
-	line := listOf("Run:", chosen)
+	list := block{"", chosen}.lines(func(s string) string { return s })[2:]
 	if *dryRun {
 		fmt.Println(heading("Run") + dim("  (dry run, nothing changed)"))
-		fmt.Println(line)
 		fmt.Println(runNotice())
+		fmt.Println()
+		fmt.Println(strings.Join(list, "\n"))
 		return 0
 	}
 	if !*noConfirm {
@@ -74,7 +76,8 @@ func runCmd(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was run; pass --no-confirm to go ahead without asking")
 			return 1
 		}
-		header := []string{heading("Confirm run"), "", line, "", runNotice(), ""}
+		header := append([]string{heading("Confirm run"), runNotice(), ""}, list...)
+		header = append(header, "")
 		if i, _, ok := d.showScreen(header, []ui.Row{{Text: "Run now"}, {Text: "Back"}}); !ok || i != 0 {
 			d.skipPause = true
 			return 0
@@ -91,8 +94,8 @@ func runCmd(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Started %s on Proton Mail.\n", rules(len(chosen)))
-	fmt.Println(dim("Proton runs them in the background; with many emails it can take a while."))
+	fmt.Printf("Started %s on Proton Mail.\n", filters(len(chosen)))
+	fmt.Println(dim("Proton runs them in the background. It can take a while with many emails, so grab a coffee ☕"))
 	return 0
 }
 
@@ -126,48 +129,31 @@ func namedRun(b both, wanted []string) ([]string, bool) {
 	return slices.DeleteFunc(enabledOnProton(b), func(n string) bool { return !slices.Contains(wanted, n) }), true
 }
 
-// pickRun shows the filters on Proton, to tick the ones to run.
+// pickRun shows the enabled filters on Proton, to tick the ones to run.
 func pickRun(b both) (chosen []string, everything, ok bool) {
-	names := []string{allRules}
-	rows := [][]ui.Cell{{{Text: allRules}, {Kind: ui.CellCheck}, {Text: dim("—")}}}
-	for _, n := range b.names() {
-		f, ok := b.remote[n]
-		if !ok {
-			continue
-		}
-		names = append(names, n)
-		box, note := ui.Cell{Kind: ui.CellCheck}, ui.Cell{Text: dim("—")}
-		switch {
-		case f.Status != api.StatusEnabled:
-			box, note = ui.Cell{Text: dim("—")}, ui.Cell{Text: dim("disabled")}
-		case b.differs(n):
-			note = ui.Cell{Text: dim("differs from local")}
-		}
-		rows = append(rows, []ui.Cell{{Text: n}, box, note})
+	names := enabledOnProton(b)
+	rows := []ui.Row{{Text: allFilters, Toggle: true, All: true}}
+	for _, n := range names {
+		rows = append(rows, ui.Row{Text: n, Toggle: true})
 	}
-	header := []string{heading("Run filters"), dim("Tick the filters to run on existing mail."), ""}
-	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
-	at := ui.GridPos{}
+	rows = append(rows, ui.Row{}, ui.Row{Text: "Go to confirmation"}, ui.Row{Text: "Cancel"})
+	header := []string{heading("Run filters"), "Choose filters to apply on all existing emails (in all existing folders)", ""}
 	for {
-		ev, after, shown := d.showGrid(header, []string{"Name", "Run", ""}, rows, actions, at)
-		rows, at = after, ev.Pos
-		if !shown || ev.Action == 1 {
+		i, after, shown := d.showScreen(header, rows)
+		rows = after
+		if !shown || i == len(rows)-1 {
 			return nil, false, false
 		}
-		chosen, everything = nil, false
-		if rows[0][1].On {
-			chosen, everything = enabledOnProton(b), true
-		} else {
-			for i, n := range names[1:] {
-				if rows[i+1][1].On {
-					chosen = append(chosen, n)
-				}
+		chosen = nil
+		for j, n := range names {
+			if rows[0].On || rows[j+1].On {
+				chosen = append(chosen, n)
 			}
 		}
 		if len(chosen) == 0 {
 			fmt.Fprintln(os.Stderr, "Tick at least one filter.")
 			continue
 		}
-		return chosen, everything, true
+		return chosen, rows[0].On, true
 	}
 }

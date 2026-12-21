@@ -106,8 +106,10 @@ func TestCopy_Grid(t *testing.T) {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	if !strings.Contains(out, "-keep;") || !strings.Contains(out, "+stop;") {
-		t.Errorf("the diff view:\n%s", out)
+	_ = out
+	diffView := plain(strings.Join((*screens)[0].header, "\n"))
+	if !strings.Contains(diffView, "Proton") || !strings.Contains(diffView, "keep;") || !strings.Contains(diffView, "stop;") || strings.Contains(diffView, "diff --git") {
+		t.Errorf("the diff view:\n%s", diffView)
 	}
 	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
 		t.Errorf("mutations = %v, want only the create of new", m)
@@ -124,10 +126,16 @@ func TestCopy_Grid(t *testing.T) {
 		t.Error("the tick on old's Proton box was forgotten after viewing the diff")
 	}
 	confirm := plain(strings.Join((*screens)[1].header, "\n"))
-	for _, want := range []string{"Confirm copy", "Local → Proton: 1 rule (new)", "Proton → local: 1 rule (old)", "Backup of local first", "Backup of proton first"} {
+	for _, want := range []string{"Confirm copy", "Copy the following filter from local → Proton:", "- new", "Copy the following filter from Proton → local:", "- old"} {
 		if !strings.Contains(confirm, want) {
 			t.Errorf("%q is missing from the confirmation:\n%s", want, confirm)
 		}
+	}
+	if strings.Contains(confirm, "Backup") {
+		t.Errorf("the confirmation talks about backups:\n%s", confirm)
+	}
+	if !strings.Contains(out, "Old local filters are backed up in") || !strings.Contains(out, "Old Proton filters are backed up in") {
+		t.Errorf("the result doesn't say where the backups are:\n%s", out)
 	}
 	// Both sides were backed up before anything changed.
 	app, _ := d.appDir()
@@ -239,7 +247,7 @@ func TestDelete_Grid(t *testing.T) {
 		}
 	}
 	confirm := plain(strings.Join((*screens)[0].header, "\n"))
-	for _, want := range []string{"Confirm delete", "Delete locally: 2 rules (mine, old)", "Delete from Proton: 1 rule (old)"} {
+	for _, want := range []string{"Confirm delete", "Delete the following filter locally only:", "- mine", "Delete the following filter locally and on Proton:", "- old"} {
 		if !strings.Contains(confirm, want) {
 			t.Errorf("%q is missing from the confirmation:\n%s", want, confirm)
 		}
@@ -265,8 +273,9 @@ func TestList_Interactive(t *testing.T) {
 	if len(*shown) != 2 || len(*screens) != 1 {
 		t.Errorf("grids %d, screens %d; want the list shown again after the diff", len(*shown), len(*screens))
 	}
-	if !strings.Contains(out, "+stop;") || !strings.Contains(out, "diff --git") {
-		t.Errorf("the diff:\n%s", out)
+	_ = out
+	if diffView := plain(strings.Join((*screens)[0].header, "\n")); !strings.Contains(diffView, "stop;") || strings.Contains(diffView, "diff --git") {
+		t.Errorf("the diff:\n%s", diffView)
 	}
 	if !d.skipPause {
 		t.Error("going back from the list still shows 'Press any key'")
@@ -292,16 +301,16 @@ func TestSyncToProton_DryRunRow(t *testing.T) {
 	if len(f.mutations()) != 0 || len(*seen) != 2 {
 		t.Errorf("mutations %v, screens %d", f.mutations(), len(*seen))
 	}
-	// The dry run honoured the unticked Delete: the second screen has it off.
-	if (*seen)[1].rows[2].On {
-		t.Error("the unticked Delete was ticked again after the dry run")
+	// The dry run honoured the unticked Delete: its table has nothing to delete.
+	if dry := plain(strings.Join((*seen)[1].header, "\n")); strings.Contains(dry, "old") {
+		t.Errorf("the dry run lists the unticked delete:\n%s", dry)
 	}
 }
 
 func TestSyncFromProton(t *testing.T) {
 	syncAtTerminal(t)
 	dir := dirWith(t, map[string]string{"mine": "stop;"})
-	screenAnswers(t, screenStep{choose: "Go to confirmation"}, screenStep{choose: "Start sync now"})
+	screenAnswers(t, screenStep{choose: "Sync filters"})
 	stdout(t, func() {
 		if exit := runSync([]string{"--from", "proton", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
@@ -332,8 +341,7 @@ func TestSyncToProton_NoLocalFilesWarnsInsteadOfRefusing(t *testing.T) {
 	fixTime(t)
 	dir := t.TempDir()
 	seen := screenAnswers(t,
-		screenStep{choose: "Go to confirmation"},
-		screenStep{choose: "Start sync now"},
+		screenStep{choose: "Sync filters"},
 	)
 	stdout(t, func() {
 		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
@@ -385,7 +393,7 @@ func TestSyncToLocal_NothingOnProtonWarns(t *testing.T) {
 	t.Cleanup(func() { d.interactive = old })
 	fixTime(t)
 	dir := dirWith(t, map[string]string{"mine": "stop;"})
-	seen := screenAnswers(t, screenStep{choose: "Go to confirmation"}, screenStep{choose: "Start sync now"})
+	seen := screenAnswers(t, screenStep{choose: "Sync filters"})
 	stdout(t, func() {
 		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
@@ -424,7 +432,7 @@ func TestCopy_BacksUpTheChangedSide(t *testing.T) {
 	if ev.Event != "copy" || ev.Side != "local" || ev.From != "proton" || len(ev.Changes) != 1 || ev.Changes[0].Action != "create" {
 		t.Errorf("event = %+v", ev)
 	}
-	if !strings.Contains(out, "Backed up local: "+paths.Tilde(backup)) {
+	if !strings.Contains(out, "Old local filters are backed up in "+paths.Tilde(backup)) {
 		t.Errorf("no backup notice in:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(app, "default", "backups", "proton")); err == nil {
@@ -439,8 +447,8 @@ func TestDelete_EventAndNotice(t *testing.T) {
 	out := stdout(t, func() {
 		runDelete([]string{"--from", "both", "old", "--dry-run", "--filters-dir", dir})
 	})
-	if strings.Count(out, "Backup of ") != 2 {
-		t.Errorf("a dry run should say a backup is made, for both sides:\n%s", out)
+	if strings.Contains(out, "backed up") || strings.Contains(out, "Backup") {
+		t.Errorf("a dry run says nothing about backups:\n%s", out)
 	}
 	stdout(t, func() {
 		if exit := runDelete([]string{"--from", "both", "old", "--no-confirm", "--filters-dir", dir}); exit != 0 {

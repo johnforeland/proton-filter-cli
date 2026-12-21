@@ -140,3 +140,45 @@ func Unified(name, local, remote string) []string {
 	}
 	return out
 }
+
+// Pair is one row of a side-by-side comparison: the line on Proton (Old) and
+// the local one (New). Removed marks a line only on Proton, Added a line
+// only in the local script; a side with nothing on this row is empty.
+type Pair struct {
+	Old, New       string
+	Removed, Added bool
+}
+
+// SideBySide lines the Proton script up beside the local one. Lines both
+// have share a row; a run of changes puts the Proton lines on the left and
+// the local ones on the right.
+func SideBySide(local, remote string) []Pair {
+	var out []Pair
+	var old, nw []string
+	flush := func() {
+		for i := 0; i < max(len(old), len(nw)); i++ {
+			var p Pair
+			if i < len(old) {
+				p.Old, p.Removed = old[i], true
+			}
+			if i < len(nw) {
+				p.New, p.Added = nw[i], true
+			}
+			out = append(out, p)
+		}
+		old, nw = nil, nil
+	}
+	for _, l := range Lines(local, remote) {
+		switch l[0] {
+		case '-':
+			old = append(old, l[2:])
+		case '+':
+			nw = append(nw, l[2:])
+		default:
+			flush()
+			out = append(out, Pair{Old: l[2:], New: l[2:]})
+		}
+	}
+	flush()
+	return out
+}

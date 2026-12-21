@@ -67,6 +67,27 @@ func ShowGrid(st Styler, header, cols []string, rows [][]Cell, actions []Row, at
 // does the same or chooses an action, and Esc, q or Ctrl+C goes back. The
 // terminal must be in raw mode.
 func Grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int) (GridEvent, [][]Cell, bool) {
+	return grid(in, out, st, header, cols, rows, actions, at, width, false)
+}
+
+// BoxGrid is a Grid drawn as a bordered table: the cursor shows as ">" inside
+// the cell it is on.
+func BoxGrid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int) (GridEvent, [][]Cell, bool) {
+	return grid(in, out, st, header, cols, rows, actions, at, width, true)
+}
+
+// ShowBoxGrid shows a BoxGrid on the terminal.
+func ShowBoxGrid(st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos) (GridEvent, [][]Cell, bool) {
+	fd := int(os.Stdin.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return GridEvent{}, rows, false
+	}
+	defer term.Restore(fd, state)
+	return BoxGrid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth())
+}
+
+func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int, boxed bool) (GridEvent, [][]Cell, bool) {
 	cp := make([][]Cell, len(rows))
 	for i, r := range rows {
 		cp[i] = append([]Cell(nil), r...)
@@ -141,6 +162,9 @@ func Grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows []
 	widths[0] = min(widths[0], max(10, width-others-4))
 
 	build := func() []string {
+		if boxed {
+			return buildBox(st, header, cols, rows, actions, pos, widths)
+		}
 		var lines []string
 		lines = append(lines, header...)
 		var b strings.Builder
@@ -258,4 +282,62 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// buildBox draws the grid as a bordered table, then the actions.
+func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, pos GridPos, widths []int) []string {
+	lines := append([]string(nil), header...)
+	w := make([]int, len(widths))
+	for i := range widths {
+		w[i] = widths[i] + 2
+	}
+	rule := func(l, m, r string) string {
+		parts := make([]string, len(w))
+		for i := range w {
+			parts[i] = strings.Repeat("─", w[i]+2)
+		}
+		return l + strings.Join(parts, m) + r
+	}
+	row := func(texts []string) string {
+		var b strings.Builder
+		b.WriteString("│")
+		for i, t := range texts {
+			b.WriteString(" " + t + strings.Repeat(" ", max(0, w[i]-VisibleLen(t))) + " │")
+		}
+		return b.String()
+	}
+	titles := make([]string, len(cols))
+	for i, t := range cols {
+		titles[i] = st.Bold(t)
+	}
+	lines = append(lines, rule("┌", "┬", "┐"), row(titles), rule("├", "┼", "┤"))
+	for r, cells := range rows {
+		texts := make([]string, len(cells))
+		for c, cl := range cells {
+			text := cl.shown()
+			switch {
+			case pos.R == r && pos.C == c:
+				text = "\x1b[36m>\x1b[0m " + text
+			case cl.Disabled || cl.Kind == CellText:
+				text = "  \x1b[2m" + Plain(text) + "\x1b[0m"
+			default:
+				text = "  " + text
+			}
+			texts[c] = text
+		}
+		lines = append(lines, row(texts))
+	}
+	lines = append(lines, rule("└", "┴", "┘"), "")
+	for i, a := range actions {
+		text := a.Text
+		switch {
+		case a.Text == "":
+		case pos.R == len(rows)+i:
+			text = "\x1b[36m>\x1b[0m " + text
+		default:
+			text = "  " + text
+		}
+		lines = append(lines, text)
+	}
+	return lines
 }

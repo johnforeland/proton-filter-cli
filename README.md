@@ -51,6 +51,10 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 <img src="docs/demo-login.gif" width="800" alt="proton-filter login: a QR code is shown, and the session is saved once a signed-in Proton app approves it" />
 
+| `copy` | `delete` |
+|---|---|
+| <img src="docs/demo-copy.gif" width="400" alt="proton-filter copy: a diff is viewed side by side, a filter is ticked for Proton, and the copy is confirmed" /> | <img src="docs/demo-delete.gif" width="400" alt="proton-filter delete: two filters that only exist on Proton are ticked, and the delete is confirmed" /> |
+
 ## Commands
 
 | Command | Description |
@@ -61,17 +65,17 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `copy` | Copy chosen filters between local files and Proton |
 | `delete` | Delete chosen filters locally, on Proton, or both |
 | `run` | Run filters on Proton on every email in every existing folder |
-| `restore` | Make a side match one of its backups again |
+| `backup` | Show the backups of each side; choose one to open its folder |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
 | `init` | Choose where filters and backups are stored |
 | `update` | Install the newest release |
 
-<img src="docs/demo-run.gif" width="800" alt="proton-filter run: All rules is ticked and the run on every email in every existing folder is confirmed" />
+<img src="docs/demo-run.gif" width="800" alt="proton-filter run: All filters is ticked and the run on every email in every existing folder is confirmed" />
 
 ## Backups
 
-`sync`, `copy` and `delete` will make a backup before any change. Use `restore` to go back in time to a specific snapshot. Default is 10 backups stored.
+`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want. Default is 10 backups stored.
 
 ## Profiles and settings
 

@@ -12,6 +12,13 @@ import (
 // folder or, with none picked, ends the line. Esc or Ctrl+C gives up.
 // The terminal must be in raw mode.
 func PathPrompt(in io.Reader, out io.Writer, st Styler, prompt string, suggest func(string) []string) (string, bool) {
+	return HintPrompt(in, out, st, prompt, "", suggest)
+}
+
+// HintPrompt is PathPrompt with a dim line of hint text under the prompt.
+// With no suggestions to make (suggest returns nil) it is a plain line prompt
+// that Esc can leave.
+func HintPrompt(in io.Reader, out io.Writer, st Styler, prompt, hint string, suggest func(string) []string) (string, bool) {
 	const maxSuggestions = 8
 	var text []rune
 	sel := -1
@@ -28,6 +35,11 @@ func PathPrompt(in io.Reader, out io.Writer, st Styler, prompt string, suggest f
 			shown = shown[:maxSuggestions]
 		}
 		fmt.Fprint(out, "\r\x1b[J"+prompt+string(text))
+		extra := 0
+		if hint != "" {
+			fmt.Fprintf(out, "\r\n%s", st.Dim(hint))
+			extra = 1
+		}
 		for i, c := range shown {
 			name := strings.TrimSuffix(c, "/")
 			name = name[strings.LastIndex(name, "/")+1:] + "/"
@@ -43,6 +55,7 @@ func PathPrompt(in io.Reader, out io.Writer, st Styler, prompt string, suggest f
 		} else {
 			below = len(shown)
 		}
+		below += extra
 		if below > 0 {
 			fmt.Fprintf(out, "\x1b[%dA", below)
 		}

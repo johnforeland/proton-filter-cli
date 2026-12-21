@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"golang.org/x/term"
 )
@@ -18,6 +19,7 @@ type Row struct {
 	Disabled bool // can't be chosen or ticked
 	Title    bool // a group title: flush left, never chosen
 	Focus    bool // the cursor starts here
+	All      bool // a toggle that ticks or clears every other toggle
 }
 
 func (r Row) Selectable() bool { return r.Text != "" && !r.Disabled && !r.Title }
@@ -40,6 +42,23 @@ func Show(header []string, rows []Row) (int, []Row, bool) {
 // an action, and Esc, q or Ctrl+C goes back. With no header there is no key
 // hint either, so a menu is only its rows.
 func Screen(in io.Reader, out io.Writer, header []string, rows []Row) (int, []Row, bool) {
+	return LiveScreen(in, out, func([]Row) []string { return header }, rows)
+}
+
+// ShowLive is Show with a header made from the rows as they are now, so it
+// changes when a box is ticked.
+func ShowLive(header func([]Row) []string, rows []Row) (int, []Row, bool) {
+	fd := int(os.Stdin.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return 0, rows, false
+	}
+	defer term.Restore(fd, state)
+	return LiveScreen(os.Stdin, os.Stderr, header, rows)
+}
+
+// LiveScreen is Screen with a header that is made again after every key.
+func LiveScreen(in io.Reader, out io.Writer, makeHeader func([]Row) []string, rows []Row) (int, []Row, bool) {
 	rows = append([]Row(nil), rows...)
 	sel := -1
 	move := func(step int) {
@@ -56,14 +75,33 @@ func Screen(in io.Reader, out io.Writer, header []string, rows []Row) (int, []Ro
 			sel = i
 		}
 	}
-	height := len(rows) + len(header)
+	// toggle ticks or clears a box. An All box sets every box to its own
+	// state, and clearing any other box clears the All box.
+	toggle := func(i int) {
+		rows[i].On = !rows[i].On
+		for j := range rows {
+			switch {
+			case rows[i].All && rows[j].Toggle && !rows[j].Disabled:
+				rows[j].On = rows[i].On
+			case !rows[i].On && rows[j].All:
+				rows[j].On = false
+			}
+		}
+	}
+	height := 0
 	draw := func(first bool) {
 		if !first {
 			fmt.Fprintf(out, "\x1b[%dA", height)
 		}
 		fmt.Fprint(out, "\r\x1b[J")
+		header := makeHeader(rows)
+		height = len(rows)
 		for _, h := range header {
-			fmt.Fprintf(out, "%s\r\n", h)
+			height += strings.Count(h, "\n") + 1
+		}
+		for _, h := range header {
+			// A header line may hold several lines, such as a table.
+			fmt.Fprintf(out, "%s\r\n", strings.ReplaceAll(h, "\n", "\r\n"))
 		}
 		for i, r := range rows {
 			if r.Title {
@@ -107,14 +145,14 @@ func Screen(in io.Reader, out io.Writer, header []string, rows []Row) (int, []Ro
 			move(1)
 		case " ", "x":
 			if sel >= 0 && rows[sel].Toggle {
-				rows[sel].On = !rows[sel].On
+				toggle(sel)
 			}
 		case "\r", "\n":
 			if sel < 0 {
 				continue
 			}
 			if rows[sel].Toggle {
-				rows[sel].On = !rows[sel].On
+				toggle(sel)
 				break
 			}
 			clear()

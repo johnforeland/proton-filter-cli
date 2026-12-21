@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/johnforeland/proton-filter-cli/pkg/diff"
 	"maps"
 	"slices"
 
@@ -53,13 +54,18 @@ func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Clien
 	return both{local, remote}, client, true
 }
 
-// showDiff prints one filter's differences, git style, and waits for Back.
-func showDiff(b both, name string) {
-	for _, l := range unifiedDiff(name, b.local[name], b.remote[name].Sieve) {
-		fmt.Println(l)
+// sideBySide is a filter's two versions in two columns, Proton on the left.
+func sideBySide(local, remote string) []string {
+	var rows []ui.SideRow
+	for _, p := range diff.SideBySide(local, remote) {
+		rows = append(rows, ui.SideRow{Left: p.Old, Right: p.New, LeftOn: p.Removed, RightOn: p.Added})
 	}
-	fmt.Println()
-	d.showScreen(nil, []ui.Row{{Text: "Back"}})
+	return ui.SideBySide(style(), "Proton", "local", rows, termWidth())
+}
+
+// showDiff shows one filter's differences side by side and waits for Back.
+func showDiff(b both, name string) {
+	d.showScreen(append(sideBySide(b.local[name], b.remote[name].Sieve), ""), []ui.Row{{Text: "Back"}})
 }
 
 func runList(args []string) int {

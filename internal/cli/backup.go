@@ -22,22 +22,24 @@ func backupDir(s config.Settings, side string) string {
 	return backup.Dir(s.BackupDir, side, d.now())
 }
 
-// backupNote tells, on a confirmation screen, that a backup is made first
-// and where.
-func backupNote(side, dir string) []string {
-	return []string{dim("Backup of " + side + " first: " + paths.Tilde(dir))}
+// sideLabel is how a side is named in output.
+func sideLabel(side string) string {
+	if side == sideProton {
+		return "Proton"
+	}
+	return side
 }
 
-// backupLine is the same notice in one line, for output and dry runs.
+// backupLine says where the old filters of a side went.
 func backupLine(side, dir string) string {
-	return dim("Backup of " + side + " first: " + paths.Tilde(dir))
+	return dim("Old " + sideLabel(side) + " filters are backed up in " + paths.Tilde(dir))
 }
 
 // backedUp reports, after the change, where each side's backup is.
 func backedUp(dirs map[string]string) {
 	for _, side := range []string{sideLocal, sideProton} {
 		if dir := dirs[side]; dir != "" {
-			fmt.Println(dim("Backed up " + side + ": " + paths.Tilde(dir)))
+			fmt.Println(backupLine(side, dir))
 		}
 	}
 }
@@ -54,7 +56,7 @@ func writeBackups(set config.Settings, dirs map[string]string, b both, events ma
 			}
 		}
 		if err := writeBackup(dir, set.BackupsKept, scripts, events[side]); err != nil {
-			fmt.Fprintf(os.Stderr, "error: backing up the %s rules failed, so nothing was changed: %v\n", side, err)
+			fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", side, err)
 			return false
 		}
 	}
@@ -116,9 +118,6 @@ func (p *syncPlan) event(profile, dir string) event {
 		from, to = sideLocal, sideProton
 	}
 	ev := event{Event: "sync", Profile: profile, Side: to, From: from, To: to, FiltersDir: dir}
-	if p.restore != "" {
-		ev.Event, ev.From = "restore", "backup"
-	}
 	// Diffs are always local against Proton, as everywhere else.
 	scripts := func(it item) (local, remote string) {
 		if p.toProton {
