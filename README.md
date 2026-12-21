@@ -71,7 +71,7 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `init` | Choose where filters and backups are stored |
 | `update` | Install the newest release |
 
-<img src="docs/demo-run.gif" width="800" alt="proton-filter run: All rules is ticked and the run on every email in every existing folder is confirmed" />
+<img src="docs/demo-run.gif" width="800" alt="proton-filter run: All filters is ticked and the run on every email in every existing folder is confirmed" />
 
 ## Backups
 

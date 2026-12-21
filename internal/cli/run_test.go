@@ -82,21 +82,23 @@ func TestRun_AllSkipsDisabled(t *testing.T) {
 	})
 }
 
-func TestRun_Grid(t *testing.T) {
+func TestRun_Screen(t *testing.T) {
 	f := signedIn(t)
 	atTerminal(t)
 	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
 
 	// Cancel runs nothing.
-	gridAnswers(t, gridStep{press: "Cancel"})
+	screenAnswers(t, screenStep{choose: "Cancel"})
 	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
 	if len(applies(f)) != 0 {
 		t.Errorf("cancel applied: %v", applies(f))
 	}
 
-	shown := gridAnswers(t, gridStep{tick: [][2]string{{"old", "Run"}}, press: "Go to confirmation"})
-	screens := screenAnswers(t, screenStep{choose: "Run now"})
-	stdout(t, func() {
+	seen := screenAnswers(t,
+		screenStep{toggle: []string{"old"}, choose: "Go to confirmation"},
+		screenStep{choose: "Run now"},
+	)
+	out := stdout(t, func() {
 		if exit := runCmd([]string{"--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
@@ -104,27 +106,32 @@ func TestRun_Grid(t *testing.T) {
 	if a := applies(f); !slices.Equal(a, []string{"APPLY 1"}) {
 		t.Errorf("applies = %v", a)
 	}
-	if rows := (*shown)[0]; len(rows) != 2 || rows[0][0].Text != "All rules" {
-		t.Errorf("want All rules and the one filter on Proton, got %d rows", len(rows))
+	var texts []string
+	for _, r := range (*seen)[0].rows {
+		texts = append(texts, plain(r.Text))
 	}
-	confirm := plain(strings.Join((*screens)[0].header, "\n"))
-	for _, want := range []string{"Confirm run", "Run: 1 rule (old)", "every email in every existing folder"} {
+	if want := []string{"All filters", "old", "", "Go to confirmation", "Cancel"}; !slices.Equal(texts, want) {
+		t.Errorf("rows = %q, want %q", texts, want)
+	}
+	confirm := plain(strings.Join((*seen)[1].header, "\n"))
+	for _, want := range []string{"Confirm run", "every email in every existing folder", "- old"} {
 		if !strings.Contains(confirm, want) {
 			t.Errorf("%q is missing from the confirmation:\n%s", want, confirm)
 		}
 	}
+	if !strings.Contains(out, "Started 1 filter on Proton Mail.") || !strings.Contains(out, "grab a coffee") {
+		t.Errorf("result:\n%s", out)
+	}
 
-	// All rules runs every enabled filter.
-	gridAnswers(t, gridStep{tick: [][2]string{{"All rules", "Run"}}, press: "Go to confirmation"})
-	screenAnswers(t, screenStep{choose: "Run now"})
+	// All filters runs every enabled filter.
+	screenAnswers(t, screenStep{toggle: []string{"All filters"}, choose: "Go to confirmation"}, screenStep{choose: "Run now"})
 	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
 	if a := applies(f); !slices.Equal(a, []string{"APPLY 1", "APPLY 1 all"}) {
 		t.Errorf("applies = %v", a)
 	}
 
 	// Back from the confirmation runs nothing more.
-	gridAnswers(t, gridStep{tick: [][2]string{{"old", "Run"}}, press: "Go to confirmation"})
-	screenAnswers(t, screenStep{choose: "Back"})
+	screenAnswers(t, screenStep{toggle: []string{"old"}, choose: "Go to confirmation"}, screenStep{choose: "Back"})
 	stdout(t, func() { runCmd([]string{"--filters-dir", dir}) })
 	if len(applies(f)) != 2 {
 		t.Errorf("back applied: %v", applies(f))

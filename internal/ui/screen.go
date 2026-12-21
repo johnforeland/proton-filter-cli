@@ -19,6 +19,7 @@ type Row struct {
 	Disabled bool // can't be chosen or ticked
 	Title    bool // a group title: flush left, never chosen
 	Focus    bool // the cursor starts here
+	All      bool // a toggle that ticks or clears every other toggle
 }
 
 func (r Row) Selectable() bool { return r.Text != "" && !r.Disabled && !r.Title }
@@ -72,6 +73,19 @@ func LiveScreen(in io.Reader, out io.Writer, makeHeader func([]Row) []string, ro
 	for i, r := range rows {
 		if r.Focus && r.Selectable() {
 			sel = i
+		}
+	}
+	// toggle ticks or clears a box. An All box sets every box to its own
+	// state, and clearing any other box clears the All box.
+	toggle := func(i int) {
+		rows[i].On = !rows[i].On
+		for j := range rows {
+			switch {
+			case rows[i].All && rows[j].Toggle && !rows[j].Disabled:
+				rows[j].On = rows[i].On
+			case !rows[i].On && rows[j].All:
+				rows[j].On = false
+			}
 		}
 	}
 	height := 0
@@ -131,14 +145,14 @@ func LiveScreen(in io.Reader, out io.Writer, makeHeader func([]Row) []string, ro
 			move(1)
 		case " ", "x":
 			if sel >= 0 && rows[sel].Toggle {
-				rows[sel].On = !rows[sel].On
+				toggle(sel)
 			}
 		case "\r", "\n":
 			if sel < 0 {
 				continue
 			}
 			if rows[sel].Toggle {
-				rows[sel].On = !rows[sel].On
+				toggle(sel)
 				break
 			}
 			clear()

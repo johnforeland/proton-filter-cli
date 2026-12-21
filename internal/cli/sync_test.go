@@ -376,3 +376,17 @@ func TestSettings_SaveAndCancel(t *testing.T) {
 		t.Errorf("the edit isn't shown before saving: %q", got)
 	}
 }
+
+// Ticking All filters ticks every box, and clearing one clears All filters.
+func TestScreen_AllRow(t *testing.T) {
+	rows := []ui.Row{{Text: "All", Toggle: true, All: true}, {Text: "a", Toggle: true}, {Text: "b", Toggle: true}, {}, {Text: "Go"}}
+	k := keys{" ", "\x1b[B", " ", "\x1b[B", "\x1b[B", "\r"} // tick All, clear a, go to Go
+	_, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows)
+	if after[0].On || after[1].On || !after[2].On {
+		t.Errorf("after clearing a: %+v", after[:3])
+	}
+	k = keys{" ", "\x1b[B", "\x1b[B", "\x1b[B", "\r"}
+	if i, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows); i != 4 || !after[0].On || !after[1].On || !after[2].On {
+		t.Errorf("All should tick every box: %d %+v", i, after[:3])
+	}
+}
