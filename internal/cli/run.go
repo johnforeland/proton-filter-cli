@@ -92,6 +92,7 @@ func runCmd(args []string) int {
 		return 1
 	}
 	fmt.Printf("Started %s on Proton Mail.\n", rules(len(chosen)))
+	fmt.Println(dim("Proton runs them in the background; with many emails it can take a while."))
 	return 0
 }
 
