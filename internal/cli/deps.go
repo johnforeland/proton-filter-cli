@@ -35,7 +35,11 @@ type deps struct {
 	waitForKey  func()
 	readLine    func(prompt string) (string, error)
 	readPath    func(prompt string) (string, error)
+	readSetting func(prompt string, path bool) (string, bool)
 	showScreen  func(header []string, rows []ui.Row) (int, []ui.Row, bool)
+	showLive    func(header func([]ui.Row) []string, rows []ui.Row) (int, []ui.Row, bool)
+	openFolder  func(dir string) error
+	showBox     func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool)
 	showGrid    func(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool)
 
 	spinner *ui.Spinner
@@ -62,7 +66,11 @@ func defaultDeps() deps {
 		waitForKey:    ui.WaitForKey,
 		readLine:      ui.ReadLine,
 		readPath:      defaultReadPath,
+		readSetting:   defaultReadSetting,
 		showScreen:    ui.Show,
+		showLive:      ui.ShowLive,
+		openFolder:    openInFileManager,
+		showBox:       defaultShowBox,
 		showGrid:      defaultShowGrid,
 		spinner:       &ui.Spinner{},
 		activeProfile: "default",

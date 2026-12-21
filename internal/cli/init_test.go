@@ -212,26 +212,26 @@ func TestInit_Flags(t *testing.T) {
 	if got, _ := profileFolder("work"); got != filepath.Join(root, "work") {
 		t.Errorf("work folder = %q", got)
 	}
-	// It moves nothing, says where the old files are, and how to go back.
+	// It moves nothing, and says where the old files are.
 	app, _ := d.appDir()
-	for _, want := range []string{"Nothing was moved", paths.Tilde(app), "init --app"} {
+	for _, want := range []string{"Storing filters and backups in " + paths.Tilde(root) + "/<profile>/filters, backups", "still in " + paths.Tilde(app), "can optionally be moved manually"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing from:\n%s", want, out)
 		}
 	}
 
-	// Only the default profile in a folder: the way back names that folder.
+	// Only the default profile in a folder: the old place is the one before.
 	single := t.TempDir()
 	out = stdout(t, func() { runInit([]string{"--default-in", single}) })
 	if c, _, _ := loadConfig(); c.Root != single || c.Layout != config.LayoutSingle {
 		t.Errorf("config = %+v", c)
 	}
-	if want := "init --profiles-in " + paths.ShellQuote(paths.Tilde(root)); !strings.Contains(out, want) {
-		t.Errorf("no way back (%s) in:\n%s", want, out)
+	if want := "still in " + paths.Tilde(root); !strings.Contains(out, want) {
+		t.Errorf("the old place (%s) is missing from:\n%s", want, out)
 	}
 	// Setting the same place again says nothing about moving.
 	out = stdout(t, func() { runInit([]string{"--default-in", single}) })
-	if strings.Contains(out, "Nothing was moved") {
+	if strings.Contains(out, "still in") {
 		t.Errorf("same place, still talks about moving:\n%s", out)
 	}
 }
@@ -392,23 +392,6 @@ func TestInit_EmptyPathIsTheCurrentFolder(t *testing.T) {
 	got, _ := filepath.EvalSymlinks(c.Root)
 	if !ok || got != real || c.Layout != config.LayoutSingle {
 		t.Errorf("config = %+v", c)
-	}
-}
-
-func TestInitCommand_GoesBack(t *testing.T) {
-	setup(t, &fakeAPI{})
-	app, _ := d.appDir()
-	for _, tt := range []struct {
-		c    config.Config
-		want string
-	}{
-		{config.Config{Root: app, Layout: config.LayoutFlat}, prog() + " init --app"},
-		{config.Config{Root: "/data/it's here", Layout: config.LayoutFlat}, prog() + " init --profiles-in '/data/it'\\''s here'"},
-		{config.Config{Root: "/data/x", Layout: config.LayoutSingle}, prog() + " init --default-in '/data/x'"},
-	} {
-		if got := initCommand(tt.c); got != tt.want {
-			t.Errorf("initCommand(%+v) = %s, want %s", tt.c, got, tt.want)
-		}
 	}
 }
 

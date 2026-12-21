@@ -1,4 +1,4 @@
-# Sync local filters to Proton: preview with a dry-run, then confirm.
+# Sync local filters to Proton: preview with a dry-run, then sync.
 # Render from the repository root with 'make demo'.
 Output docs/demo-sync.gif
 
@@ -26,16 +26,8 @@ Sleep 800ms
 Enter
 Sleep 4s
 
-# Verify with a dry-run
+# Verify with a dry-run, then sync
 Down@500ms 4
-Sleep 600ms
-Enter
-Sleep 4s
-Enter
-Sleep 2s
-
-# Go to confirmation, then start
-Down@500ms 3
 Sleep 600ms
 Enter
 Sleep 4s

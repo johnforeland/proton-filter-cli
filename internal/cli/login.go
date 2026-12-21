@@ -89,8 +89,9 @@ func showQR(code string) error {
 		return fmt.Errorf("draw the QR code: %w", err)
 	}
 	stopSpinner()
-	fmt.Fprintln(os.Stderr, "Scan this with a Proton app that is signed in to the account:")
-	fmt.Fprintln(os.Stderr, "(Proton Mail on a phone: Settings, then Sign in on another device.)")
+	fmt.Fprintln(os.Stderr, "1. Open Proton Mail on a phone")
+	fmt.Fprintln(os.Stderr, "2. Settings → Sign in on another device")
+	fmt.Fprintln(os.Stderr, "3. Scan code to login")
 	fmt.Fprintln(os.Stderr)
 	// Black on white whatever the terminal's theme: a light-on-dark code is
 	// inverted, and not every scanner reads that.
@@ -116,7 +117,7 @@ func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 		fmt.Fprintf(os.Stderr, "error: saving the session: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr, "Login successful. Session saved to %s.\n", store.Describe(common.profile))
+	fmt.Fprintf(os.Stderr, "\nLogin successful. Session saved to %s.\n", store.Describe(common.profile))
 	return 0
 }
 

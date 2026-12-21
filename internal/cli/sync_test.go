@@ -32,8 +32,11 @@ type shown struct {
 func screenAnswers(t *testing.T, steps ...screenStep) *[]shown {
 	t.Helper()
 	var seen []shown
-	old := d.showScreen
-	t.Cleanup(func() { d.showScreen = old })
+	old, oldLive := d.showScreen, d.showLive
+	t.Cleanup(func() { d.showScreen, d.showLive = old, oldLive })
+	d.showLive = func(header func([]ui.Row) []string, rows []ui.Row) (int, []ui.Row, bool) {
+		return d.showScreen(header(rows), rows)
+	}
 	d.showScreen = func(header []string, rows []ui.Row) (int, []ui.Row, bool) {
 		seen = append(seen, shown{header, append([]ui.Row(nil), rows...)})
 		if len(steps) == 0 {
@@ -80,11 +83,10 @@ func TestSyncToProton_Screens(t *testing.T) {
 	fixTime(t)
 
 	seen := screenAnswers(t,
-		screenStep{choose: "View details"},
-		screenStep{choose: "Go to confirmation"},
-		screenStep{choose: "Start sync now"},
+		screenStep{choose: "Verify with a dry-run"},
+		screenStep{choose: "Sync filters"},
 	)
-	stdout(t, func() {
+	out := stdout(t, func() {
 		if exit := runSync([]string{"--to", "proton", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
@@ -92,32 +94,37 @@ func TestSyncToProton_Screens(t *testing.T) {
 	if m := f.mutations(); !slices.Equal(m, []string{"DELETE", "POST"}) {
 		t.Errorf("mutations = %v, want DELETE then POST", m)
 	}
-	if len(*seen) != 3 {
-		t.Fatalf("screens = %d, want 3", len(*seen))
+	if len(*seen) != 2 {
+		t.Fatalf("screens = %d, want 2", len(*seen))
 	}
 	choice := (*seen)[0]
 	if got := plain(choice.header[0]); got != "Sync local → Proton" {
 		t.Errorf("title = %q", got)
 	}
+	if table := plain(strings.Join(choice.header, "\n")); !strings.Contains(table, "new") || !strings.Contains(table, "old") || strings.Contains(table, "Backup") {
+		t.Errorf("the screen should show the table and no backup note:\n%s", table)
+	}
 	var texts []string
 	for _, r := range choice.rows {
 		texts = append(texts, plain(r.Text))
 	}
-	want := []string{"Create 1 rule", "Update 0 rules", "Delete 1 rule that only exist in Proton", "", "Go to confirmation", "Verify with a dry-run", "", "View details", "Cancel"}
+	want := []string{"Create 1 filter", "Update 0 filters", "Delete 1 filter that only exist in Proton", "", "Sync filters", "Verify with a dry-run", "Cancel"}
 	if !slices.Equal(texts, want) {
 		t.Errorf("rows = %q, want %q", texts, want)
 	}
 	if !choice.rows[0].On || !choice.rows[2].On || choice.rows[1].Selectable() || choice.rows[1].On {
 		t.Errorf("checkboxes = %+v; want create and delete ticked, update disabled", choice.rows[:3])
 	}
-	confirm := plain(strings.Join((*seen)[2].header, "\n"))
-	for _, s := range []string{"Confirm sync", "+   Create 1 rule (new)", "-   Delete 1 rule (old)", "Backup of proton first", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
-		if !strings.Contains(confirm, s) {
-			t.Errorf("%q is missing from the confirmation:\n%s", s, confirm)
+	dry := plain(strings.Join((*seen)[1].header, "\n"))
+	for _, s := range []string{"✅ Sieve filters are valid", "✅ Proton dry-run succeeded"} {
+		if !strings.Contains(dry, s) {
+			t.Errorf("%q is missing from the dry run:\n%s", s, dry)
 		}
 	}
-	if strings.Contains(confirm, "Update") {
-		t.Errorf("the confirmation lists updates there are none of:\n%s", confirm)
+	for _, s := range []string{"Created 1 filter, updated 0 filters, deleted 1 filter on Proton Mail.", "Old Proton filters are backed up in", filepath.Join("default", "backups", "proton", "20261220T143005Z")} {
+		if !strings.Contains(plain(out), s) {
+			t.Errorf("%q is missing from the result:\n%s", s, out)
+		}
 	}
 
 	// The backup holds the cloud rules from before the sync.
@@ -132,8 +139,7 @@ func TestSyncToProton_UntickDelete(t *testing.T) {
 	dir := writeFilters(t, "new")
 	f := syncAtTerminal(t)
 	screenAnswers(t,
-		screenStep{toggle: []string{"Delete"}, choose: "Go to confirmation"},
-		screenStep{choose: "Start sync now"},
+		screenStep{toggle: []string{"Delete"}, choose: "Sync filters"},
 	)
 	stdout(t, func() { runSync([]string{"--to", "proton", "--filters-dir", dir}) })
 	if m := f.mutations(); !slices.Equal(m, []string{"POST"}) {
@@ -145,8 +151,7 @@ func TestSyncToProton_CancelAndBack(t *testing.T) {
 	dir := writeFilters(t, "new")
 	f := syncAtTerminal(t)
 	screenAnswers(t,
-		screenStep{choose: "Go to confirmation"},
-		screenStep{choose: "Back"},
+		screenStep{choose: "Verify with a dry-run"},
 		screenStep{choose: "Cancel"},
 	)
 	d.skipPause = false
@@ -206,8 +211,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	fixTime(t)
 	dir := dirWith(t, map[string]string{"old": "stop;", "mine": "stop;"})
 	seen := screenAnswers(t,
-		screenStep{choose: "Go to confirmation"},
-		screenStep{choose: "Start sync now"},
+		screenStep{choose: "Sync filters"},
 	)
 	stdout(t, func() {
 		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 0 {
@@ -217,7 +221,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	if got := plain((*seen)[0].header[0]); got != "Sync Proton → local" {
 		t.Errorf("title = %q", got)
 	}
-	if got := plain((*seen)[0].rows[2].Text); got != "Delete 1 rule that only exist locally" {
+	if got := plain((*seen)[0].rows[2].Text); got != "Delete 1 filter that only exist locally" {
 		t.Errorf("delete row = %q", got)
 	}
 	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
@@ -310,5 +314,65 @@ func TestScreen_Keys(t *testing.T) {
 	k = keys{"\x1b"}
 	if _, _, ok := ui.Screen(&k, &bytes.Buffer{}, nil, rows); ok {
 		t.Error("esc chose something")
+	}
+}
+
+// The header is made again after every key, so the table follows the boxes.
+func TestScreen_LiveHeader(t *testing.T) {
+	rows := []ui.Row{{Text: "Create", Toggle: true, On: true}, {}, {Text: "Go"}}
+	header := func(rows []ui.Row) []string {
+		if rows[0].On {
+			return []string{"with create", "(two", "lines)"}
+		}
+		return []string{"without"}
+	}
+	var out bytes.Buffer
+	k := keys{" ", "\x1b[B", "\r"}
+	i, after, ok := ui.LiveScreen(&k, &out, header, rows)
+	if !ok || i != 2 || after[0].On {
+		t.Fatalf("got %d, %v, %+v", i, ok, after)
+	}
+	text := plain(out.String())
+	if !strings.Contains(text, "with create") || !strings.Contains(text, "without") {
+		t.Errorf("both headers should have been drawn:\n%q", text)
+	}
+	// Going from three header lines to one moves the cursor up by what was drawn.
+	if !strings.Contains(out.String(), "\x1b[6A") {
+		t.Errorf("the redraw should go up 6 lines (3 header + 3 rows): %q", out.String())
+	}
+}
+
+func TestSettings_SaveAndCancel(t *testing.T) {
+	signedIn(t)
+	atTerminal(t)
+	oldRead := d.readSetting
+	t.Cleanup(func() { d.readSetting = oldRead })
+	answers := map[string]string{"backups-kept: ": "4"}
+	d.readSetting = func(prompt string, path bool) (string, bool) {
+		v, ok := answers[prompt]
+		return v, ok
+	}
+
+	// Cancel throws the edit away.
+	screenAnswers(t, screenStep{choose: "backups-kept"}, screenStep{choose: "Cancel"})
+	stdout(t, func() { runSettings(nil) })
+	if s, _ := loadSettings("default"); s.BackupsKept == 4 {
+		t.Error("Cancel saved the change")
+	}
+
+	// Esc in the prompt changes nothing; Save keeps the edit.
+	answers["filters-path: "] = ""
+	delete(answers, "filters-path: ")
+	seen := screenAnswers(t,
+		screenStep{choose: "filters-path"},
+		screenStep{choose: "backups-kept"},
+		screenStep{choose: "Save"},
+	)
+	stdout(t, func() { runSettings(nil) })
+	if s, _ := loadSettings("default"); s.BackupsKept != 4 {
+		t.Errorf("backups-kept = %d after Save, want 4", s.BackupsKept)
+	}
+	if got := plain((*seen)[2].rows[2].Text); !strings.HasSuffix(got, "4") {
+		t.Errorf("the edit isn't shown before saving: %q", got)
 	}
 }

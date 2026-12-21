@@ -29,3 +29,25 @@ func defaultReadPath(prompt string) (string, error) {
 	}
 	return text, nil
 }
+
+// defaultReadSetting asks for the value of a setting, with a hint that Esc
+// goes back. A path setting suggests folders as you type. It returns false on
+// Esc.
+func defaultReadSetting(prompt string, path bool) (string, bool) {
+	if !d.interactive() {
+		v, err := d.readLine(prompt)
+		return v, err == nil
+	}
+	fd := int(os.Stdin.Fd())
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		v, err := d.readLine(prompt)
+		return v, err == nil
+	}
+	defer term.Restore(fd, state)
+	suggest := func(string) []string { return nil }
+	if path {
+		suggest = paths.Complete
+	}
+	return ui.HintPrompt(os.Stdin, os.Stderr, style(), prompt, "(esc to go back)", suggest)
+}

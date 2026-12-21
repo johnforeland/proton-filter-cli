@@ -26,31 +26,19 @@ func describe(c config.Config) string {
 // sameSetup reports whether two configs keep things in the same place.
 func sameSetup(a, b config.Config) bool { return a.Root == b.Root && a.Layout == b.Layout }
 
-// initCommand is the command line that sets c up again.
-func initCommand(c config.Config) string {
-	if app, err := d.appDir(); err == nil && c.Root == app && c.Layout == config.LayoutFlat {
-		return prog() + " init --app"
-	}
-	flag := "--profiles-in"
+// layoutSuffix is where under the root a setup keeps a profile's files.
+func layoutSuffix(c config.Config) string {
 	if c.Layout == config.LayoutSingle {
-		flag = "--default-in"
+		return "/filters, backups"
 	}
-	return prog() + " init " + flag + " " + paths.ShellQuote(paths.Tilde(c.Root))
+	return "/<profile>/filters, backups"
 }
 
-// afterChange says what init didn't do: it moved nothing. It names the old
-// place and the command that goes back to it.
 func afterChange(old, nw config.Config) {
 	if sameSetup(old, nw) {
 		return
 	}
-	fmt.Println()
-	fmt.Println("Nothing was moved. Your filters and backups from before are still in:")
-	fmt.Println("  " + paths.Tilde(old.Root))
-	fmt.Println("Move or copy them into the new place if you want to keep using them.")
-	fmt.Println()
-	fmt.Println("To go back to the old place, run:")
-	fmt.Println("  " + initCommand(old))
+	fmt.Println("Your filters and backups from before are still in " + paths.Tilde(old.Root) + " and can optionally be moved manually")
 }
 
 // ---- the wizard ----
@@ -180,10 +168,7 @@ func applyInit(old, nw config.Config) int {
 		fmt.Fprintf(os.Stderr, "error: saving the setup: %v\n", err)
 		return 1
 	}
-	fmt.Println(describe(nw))
-	if file, err := configFile(); err == nil {
-		fmt.Println(dim("Remembered in " + paths.Tilde(file)))
-	}
+	fmt.Println("Storing filters and backups in " + paths.Tilde(nw.Root) + layoutSuffix(nw))
 	afterChange(old, nw)
 	return 0
 }

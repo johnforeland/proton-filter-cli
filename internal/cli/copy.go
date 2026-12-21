@@ -14,32 +14,53 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
-
 	"github.com/johnforeland/proton-filter-cli/internal/config"
 )
 
 // ---- shared ----
 
-// confirmChanges shows what is about to happen and where backups go, and asks
-// to start. False goes back.
-func confirmChanges(title string, lines []string, sides []string, dirs map[string]string, start string) bool {
-	header := []string{heading(title), ""}
-	header = append(header, lines...)
-	for _, side := range sides {
-		header = append(header, "")
-		header = append(header, backupNote(side, dirs[side])...)
+// block is a sentence ending in a colon, then the filters under it.
+type block struct {
+	text  string
+	names []string
+}
+
+// lines is the block as a sentence, a blank line and one "- name" per filter.
+func (b block) lines(colour func(string) string) []string {
+	out := []string{b.text, ""}
+	for _, n := range b.names {
+		out = append(out, colour("- "+n))
 	}
+	return out
+}
+
+// blocksLines joins blocks with a blank line between them.
+func blocksLines(blocks []block, colour func(string) string) []string {
+	var out []string
+	for i, b := range blocks {
+		if i > 0 {
+			out = append(out, "")
+		}
+		out = append(out, b.lines(colour)...)
+	}
+	return out
+}
+
+// confirmChanges shows what is about to happen, and asks to start. False goes
+// back.
+func confirmChanges(title string, blocks []block, colour func(string) string, start string) bool {
+	header := append([]string{heading(title), ""}, blocksLines(blocks, colour)...)
 	header = append(header, "")
 	i, _, ok := d.showScreen(header, []ui.Row{{Text: start}, {Text: "Back"}})
 	return ok && i == 0
 }
 
-// listOf is "name, name, name", shortened to the width of the terminal.
-func listOf(prefix string, names []string) string {
-	text := fmt.Sprintf("%s %s", prefix, rules(len(names)))
-	list := " (" + strings.Join(names, ", ") + ")"
-	return text + fit(list, max(10, termWidth()-visibleLen(text)-2))
+// done prints the blocks of what was done, then where each side's old
+// filters went.
+func done(blocks []block, colour func(string) string, dirs map[string]string) {
+	fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
+	fmt.Println()
+	backedUp(dirs)
 }
 
 // backups names where the backup of each side will go.
@@ -73,7 +94,7 @@ func runCopy(args []string) int {
 	common.allowArgs = true
 	from := fs.String("from", "", "Copy from `side`: local or proton")
 	to := fs.String("to", "", "Copy to `side`: local or proton")
-	all := fs.Bool("all", false, "Copy every rule on the --from side")
+	all := fs.Bool("all", false, "Copy every filter on the --from side")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
 	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
 	skipCheck := fs.Bool("skip-lint", false, "With --to proton: skip the offline lint; Proton still checks every script")
@@ -88,9 +109,9 @@ func runCopy(args []string) int {
 	case (len(wanted) > 0 || *all) && src == "":
 		err = fmt.Errorf("choose a direction: --from local --to proton, or --from proton --to local")
 	case len(wanted) == 0 && !*all && !d.interactive():
-		err = fmt.Errorf("name the rules to copy, or pass --all")
+		err = fmt.Errorf("name the filters to copy, or pass --all")
 	case *all && len(wanted) > 0:
-		err = fmt.Errorf("give rule names or --all, not both")
+		err = fmt.Errorf("give filter names or --all, not both")
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -123,30 +144,30 @@ func runCopy(args []string) int {
 			return 0
 		}
 	}
-	// Rules that are the same on both sides need no copying.
+	// Filters that are the same on both sides need no copying.
 	plan.toProton = slices.DeleteFunc(plan.toProton, func(n string) bool { return b.inRemote(n) && same(b.local[n], b.remote[n].Sieve) })
 	plan.toLocal = slices.DeleteFunc(plan.toLocal, func(n string) bool { return b.inLocal(n) && same(b.local[n], b.remote[n].Sieve) })
 	if plan.empty() {
-		fmt.Println("Nothing to copy: the rules are the same on both sides.")
+		fmt.Println("Nothing to copy: the filters are the same on both sides.")
 		return 0
 	}
 
-	lines := []string{}
-	if len(plan.toProton) > 0 {
-		lines = append(lines, createColour(listOf("Local → Proton:", plan.toProton)))
-	}
-	if len(plan.toLocal) > 0 {
-		lines = append(lines, createColour(listOf("Proton → local:", plan.toLocal)))
+	var blocks, finished []block
+	for _, c := range []struct {
+		names    []string
+		from, to string
+	}{{plan.toProton, "local", "Proton"}, {plan.toLocal, "Proton", "local"}} {
+		if len(c.names) > 0 {
+			f := plural(len(c.names), "filter", "filters")
+			blocks = append(blocks, block{"Copy the following " + f + " from " + c.from + " → " + c.to + ":", c.names})
+			finished = append(finished, block{"Copied the following " + f + " to " + c.to + ":", c.names})
+		}
 	}
 	dirs := backups(set, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Copy") + dim("  (dry run, nothing changed)"))
-		for _, l := range lines {
-			fmt.Println(l)
-		}
-		for _, side := range plan.sides() {
-			fmt.Println(backupLine(side, dirs[side]))
-		}
+		fmt.Println()
+		fmt.Println(strings.Join(blocksLines(blocks, createColour), "\n"))
 		return 0
 	}
 	if !*noConfirm {
@@ -154,13 +175,9 @@ func runCopy(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
 			return 1
 		}
-		if !confirmChanges("Confirm copy", lines, plan.sides(), dirs, "Start copy now") {
+		if !confirmChanges("Confirm copy", blocks, createColour, "Start copy now") {
 			d.skipPause = true
 			return 0
-		}
-	} else {
-		for _, side := range plan.sides() {
-			fmt.Fprintln(os.Stderr, backupLine(side, dirs[side]))
 		}
 	}
 	if !writeBackups(set, dirs, b, copyEvents(b, plan, common.account(), dir)) {
@@ -174,7 +191,9 @@ func runCopy(args []string) int {
 	if len(plan.toLocal) > 0 {
 		exit = max(exit, copyToLocal(b, dir, plan.toLocal))
 	}
-	backedUp(dirs)
+	if exit == 0 {
+		done(finished, createColour, dirs)
+	}
 	return exit
 }
 
@@ -196,7 +215,7 @@ func namedCopy(b both, src, dst string, wanted []string, all bool) (copyPlan, bo
 	}
 	for _, n := range names {
 		if !has(n) {
-			fmt.Fprintf(os.Stderr, "error: no rule named %q on the %s side\n", n, src)
+			fmt.Fprintf(os.Stderr, "error: no filter named %q on the %s side\n", n, src)
 			return copyPlan{}, false
 		}
 	}
@@ -229,8 +248,7 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 		}
 		rows = append(rows, []ui.Cell{{Text: n}, local, proton, diff})
 	}
-	header := []string{heading("Copy rules"),
-		dim("Tick Local to copy to Proton, Proton to copy to local."), ""}
+	header := []string{heading("Copy filters"), ""}
 	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
 	at := ui.GridPos{}
 	for {
@@ -253,7 +271,7 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 			}
 		}
 		if plan.empty() {
-			fmt.Fprintln(os.Stderr, "Tick at least one rule.")
+			fmt.Fprintln(os.Stderr, "Tick at least one filter.")
 			continue
 		}
 		return plan, true
@@ -276,13 +294,6 @@ func copyToProton(b both, client *api.Client, dir string, names []string, skipCh
 		fmt.Fprintf(os.Stderr, "error: copy failed: %v\n", err)
 		return 1
 	}
-	counts := map[syncer.Action]int{}
-	for _, c := range result.Changes {
-		if c.Err == nil && slices.Contains(names, c.Name) {
-			counts[c.Action]++
-		}
-	}
-	fmt.Printf("Copied to Proton Mail: %s created, %s updated.\n", rules(counts[syncer.ActionCreate]), rules(counts[syncer.ActionUpdate]))
 	return reportErrors(result)
 }
 
@@ -291,7 +302,7 @@ func copyToLocal(b both, dir string, names []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	exit, done := 0, 0
+	exit := 0
 	for _, n := range names {
 		file, err := sieve.FileName(n)
 		if err == nil {
@@ -302,9 +313,7 @@ func copyToLocal(b both, dir string, names []string) int {
 			exit = 1
 			continue
 		}
-		done++
 	}
-	fmt.Printf("Copied %s to %s.\n", rules(done), paths.Tilde(dir))
 	return exit
 }
 
@@ -313,6 +322,40 @@ func copyToLocal(b both, dir string, names []string) int {
 type deletePlan struct{ local, proton []string }
 
 func (p deletePlan) empty() bool { return len(p.local)+len(p.proton) == 0 }
+
+// groups splits the plan by where each filter goes: only local, only
+// Proton, or both.
+func (p deletePlan) groups() []struct {
+	where string
+	names []string
+} {
+	var local, proton, both []string
+	for _, n := range p.local {
+		if slices.Contains(p.proton, n) {
+			both = append(both, n)
+		} else {
+			local = append(local, n)
+		}
+	}
+	for _, n := range p.proton {
+		if !slices.Contains(p.local, n) {
+			proton = append(proton, n)
+		}
+	}
+	var out []struct {
+		where string
+		names []string
+	}
+	for _, g := range []struct {
+		where string
+		names []string
+	}{{"locally only", local}, {"on Proton only", proton}, {"locally and on Proton", both}} {
+		if len(g.names) > 0 {
+			out = append(out, g)
+		}
+	}
+	return out
+}
 
 func (p deletePlan) sides() []string {
 	var s []string
@@ -343,7 +386,7 @@ func runDelete(args []string) int {
 	case len(wanted) > 0 && *from == "":
 		err = fmt.Errorf("choose where to delete from: --from local, --from proton or --from both")
 	case len(wanted) == 0 && !d.interactive():
-		err = fmt.Errorf("name the rules to delete")
+		err = fmt.Errorf("name the filters to delete")
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -368,7 +411,7 @@ func runDelete(args []string) int {
 		for _, n := range wanted {
 			inLocal, inProton := b.inLocal(n), b.inRemote(n)
 			if !(inLocal && *from != sideProton || inProton && *from != sideLocal) {
-				fmt.Fprintf(os.Stderr, "error: no rule named %q on the side to delete from (%s)\n", n, *from)
+				fmt.Fprintf(os.Stderr, "error: no filter named %q on the side to delete from (%s)\n", n, *from)
 				return 1
 			}
 			if inLocal && *from != sideProton {
@@ -383,22 +426,17 @@ func runDelete(args []string) int {
 		return 0
 	}
 
-	var lines []string
-	if len(plan.local) > 0 {
-		lines = append(lines, deleteColour(listOf("Delete locally:", plan.local)))
-	}
-	if len(plan.proton) > 0 {
-		lines = append(lines, deleteColour(listOf("Delete from Proton:", plan.proton)))
+	var blocks, finished []block
+	for _, g := range plan.groups() {
+		f := plural(len(g.names), "filter", "filters")
+		blocks = append(blocks, block{"Delete the following " + f + " " + g.where + ":", g.names})
+		finished = append(finished, block{"Deleted the following " + f + " " + g.where + ":", g.names})
 	}
 	dirs := backups(set, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Delete") + dim("  (dry run, nothing changed)"))
-		for _, l := range lines {
-			fmt.Println(l)
-		}
-		for _, side := range plan.sides() {
-			fmt.Println(backupLine(side, dirs[side]))
-		}
+		fmt.Println()
+		fmt.Println(strings.Join(blocksLines(blocks, deleteColour), "\n"))
 		return 0
 	}
 	if !*noConfirm {
@@ -406,13 +444,9 @@ func runDelete(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
 			return 1
 		}
-		if !confirmChanges("Confirm delete", lines, plan.sides(), dirs, "Delete now") {
+		if !confirmChanges("Confirm delete", blocks, deleteColour, "Delete now") {
 			d.skipPause = true
 			return 0
-		}
-	} else {
-		for _, side := range plan.sides() {
-			fmt.Fprintln(os.Stderr, backupLine(side, dirs[side]))
 		}
 	}
 	if !writeBackups(set, dirs, b, deleteEvents(b, plan, common.account(), dir)) {
@@ -432,8 +466,9 @@ func runDelete(args []string) int {
 			exit = 1
 		}
 	}
-	fmt.Printf("Deleted %s locally and %s from Proton Mail.\n", rules(len(plan.local)), rules(len(plan.proton)))
-	backedUp(dirs)
+	if exit == 0 {
+		done(finished, deleteColour, dirs)
+	}
 	return exit
 }
 
@@ -455,8 +490,7 @@ func pickDelete(b both, only string) (deletePlan, bool) {
 		}
 		rows = append(rows, []ui.Cell{{Text: n}, local, proton, bothCell})
 	}
-	header := []string{heading("Delete rules"),
-		dim("Tick where to delete each rule."), ""}
+	header := []string{heading("Delete filters"), ""}
 	actions := []ui.Row{{Text: "Go to confirmation"}, {Text: "Cancel"}}
 	at := ui.GridPos{}
 	for {
@@ -475,7 +509,7 @@ func pickDelete(b both, only string) (deletePlan, bool) {
 			}
 		}
 		if plan.empty() {
-			fmt.Fprintln(os.Stderr, "Tick at least one rule.")
+			fmt.Fprintln(os.Stderr, "Tick at least one filter.")
 			continue
 		}
 		return plan, true

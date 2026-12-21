@@ -47,32 +47,40 @@ func runSettings(args []string) int {
 		return 0
 	}
 
+	keys := []string{"filters-path", "backup-path", "backups-kept"}
+	const save, cancel = 4, 5
+	focus := 0
 	for {
-		header := []string{heading("Settings for profile " + profile), dim(paths.Tilde(file)), ""}
+		header := []string{heading("Settings for profile " + profile + " in " + paths.Tilde(file)), ""}
 		rows := []ui.Row{
 			{Text: fmt.Sprintf("filters-path    %s", paths.Tilde(s.FiltersDir))},
 			{Text: fmt.Sprintf("backup-path     %s", paths.Tilde(s.BackupDir))},
 			{Text: fmt.Sprintf("backups-kept    %d", s.BackupsKept)},
 			{},
-			{Text: "Back"},
+			{Text: "Save"},
+			{Text: "Cancel"},
 		}
+		rows[focus].Focus = true
 		i, _, ok := d.showScreen(header, rows)
-		if !ok || i == 4 {
+		switch {
+		case !ok || i == cancel:
+			d.skipPause = true
+			return 0
+		case i == save:
+			if err := saveSettings(profile, s); err != nil {
+				fmt.Fprintf(os.Stderr, "error: saving settings: %v\n\n", err)
+				continue
+			}
 			d.skipPause = true
 			return 0
 		}
-		key := []string{"filters-path", "backup-path", "backups-kept"}[i]
-		value, err := d.readLine(key + " (empty keeps it): ")
-		if err != nil || strings.TrimSpace(value) == "" {
+		focus = i
+		value, ok := d.readSetting(keys[i]+": ", i < 2)
+		if !ok || strings.TrimSpace(value) == "" {
 			continue
 		}
-		if err := s.Set(key, value); err != nil {
+		if err := s.Set(keys[i], value); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n\n", err)
-			continue
-		}
-		if err := saveSettings(profile, s); err != nil {
-			fmt.Fprintf(os.Stderr, "error: saving settings: %v\n\n", err)
-			continue
 		}
 	}
 }

@@ -61,7 +61,7 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `copy` | Copy chosen filters between local files and Proton |
 | `delete` | Delete chosen filters locally, on Proton, or both |
 | `run` | Run filters on Proton on every email in every existing folder |
-| `restore` | Make a side match one of its backups again |
+| `backup` | Show the backups of each side; choose one to open its folder |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
 | `settings` | Show or change where filters and backups are kept |
 | `init` | Choose where filters and backups are stored |
@@ -71,7 +71,7 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 ## Backups
 
-`sync`, `copy` and `delete` will make a backup before any change. Use `restore` to go back in time to a specific snapshot. Default is 10 backups stored.
+`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want. Default is 10 backups stored.
 
 ## Profiles and settings
 

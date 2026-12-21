@@ -3,8 +3,10 @@ package cli
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
@@ -17,27 +19,15 @@ type item = syncer.Item
 type syncPlan struct {
 	*syncer.Plan
 	toProton bool
-	wipe     bool   // the source side has nothing, so everything on the other goes
-	restore  string // a restore from the backup with this label; "" for a sync
+	wipe     bool // the source side has nothing, so everything on the other goes
 }
 
 // title is "Sync local → Proton" or "Sync Proton → local".
 func (p *syncPlan) title() string {
-	if p.restore != "" {
-		return "Restore " + p.dest() + " from " + p.restore
-	}
 	if p.toProton {
 		return "Sync local → Proton"
 	}
 	return "Sync Proton → local"
-}
-
-// verb is what the plan is called on the confirmation screen.
-func (p *syncPlan) verb() string {
-	if p.restore != "" {
-		return "restore"
-	}
-	return "sync"
 }
 
 // dest names the side that changes, as "proton" or "local".
@@ -50,10 +40,10 @@ func (p *syncPlan) dest() string {
 
 // filtered is the plan with the kinds of change that aren't wanted left out.
 func (p *syncPlan) filtered(want choices) *syncPlan {
-	return &syncPlan{Plan: p.Only(want.create, want.update, want.delete), toProton: p.toProton, wipe: p.wipe, restore: p.restore}
+	return &syncPlan{Plan: p.Only(want.create, want.update, want.delete), toProton: p.toProton, wipe: p.wipe}
 }
 
-func rules(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "rule", "rules")) }
+func filters(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "filter", "filters")) }
 
 func names(items []item) []string {
 	out := make([]string, len(items))
@@ -132,9 +122,9 @@ func runSync(args []string) int {
 	to := fs.String("to", "", "Change `side`: local or proton")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
 	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
-	noCreate := fs.Bool("no-create", false, "Don't create rules that only exist on the source side")
-	noUpdate := fs.Bool("no-update", false, "Don't update rules that differ")
-	noDelete := fs.Bool("no-delete", false, "Don't delete rules that only exist on the side being changed")
+	noCreate := fs.Bool("no-create", false, "Don't create filters that only exist on the source side")
+	noUpdate := fs.Bool("no-update", false, "Don't update filters that differ")
+	noDelete := fs.Bool("no-delete", false, "Don't delete filters that only exist on the side being changed")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask; make the changes the flags allow")
 	skipCheck := fs.Bool("skip-lint", false, "With --to proton: skip the offline lint, if it rejects a script Proton accepts; Proton still checks every script")
 	if exit, ok := common.parse(fs, args); !ok {
@@ -201,11 +191,11 @@ func runSync(args []string) int {
 	want := choices{create: !*noCreate, update: !*noUpdate, delete: !*noDelete}
 	if *dryRun {
 		fmt.Println(heading(plan.title()) + dim("  (dry run, nothing changed)"))
-		fmt.Print(plan.filtered(want).details())
 		if w := plan.filtered(want).warning(); w != "" {
 			fmt.Println(w)
 		}
-		fmt.Println(backupLine(plan.dest(), backupDir(set, plan.dest())))
+		fmt.Println()
+		fmt.Print(plan.filtered(want).details())
 		return 0
 	}
 	backup := backupDir(set, plan.dest())
@@ -216,7 +206,7 @@ func runSync(args []string) int {
 			return 1
 		}
 		var go_ bool
-		want, go_ = askSync(plan, want, backup)
+		want, go_ = askSync(plan, want)
 		if !go_ {
 			d.skipPause = true
 			return 0
@@ -230,7 +220,6 @@ func runSync(args []string) int {
 		if w := plan.filtered(want).warning(); w != "" {
 			fmt.Fprintln(os.Stderr, w)
 		}
-		fmt.Fprintln(os.Stderr, backupLine(plan.dest(), backup))
 	}
 
 	// Back up the side that changes, and stop if that fails.
@@ -242,7 +231,7 @@ func runSync(args []string) int {
 		}
 	}
 	if err := writeBackup(backup, set.BackupsKept, before, plan.filtered(want).event(common.account(), dir)); err != nil {
-		fmt.Fprintf(os.Stderr, "error: backing up the %s rules failed, so nothing was changed: %v\n", plan.dest(), err)
+		fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", plan.dest(), err)
 		return 1
 	}
 
@@ -271,7 +260,7 @@ func applyToProton(local map[string]string, client syncer.FilterClient, want cho
 		}
 	}
 	fmt.Printf("Created %s, updated %s, deleted %s on Proton Mail.\n",
-		rules(counts[syncer.ActionCreate]), rules(counts[syncer.ActionUpdate]), rules(counts[syncer.ActionDelete]))
+		filters(counts[syncer.ActionCreate]), filters(counts[syncer.ActionUpdate]), filters(counts[syncer.ActionDelete]))
 	return reportErrors(result)
 }
 
@@ -286,15 +275,15 @@ func applyToLocal(p *syncPlan, dir string, want choices) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", e)
 		exit = 1
 	}
-	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", rules(res.Created), rules(res.Updated), rules(res.Deleted), dir)
+	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", filters(res.Created), filters(res.Updated), filters(res.Deleted), dir)
 	return exit
 }
 
 // ---- the questions ----
 
-// askSync shows the choice screen, then the confirmation. It returns the
-// changes to make, and false if the person cancelled.
-func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
+// askSync shows the choice screen, with the table of changes above the
+// boxes. It returns the changes to make, and false if the person cancelled.
+func askSync(p *syncPlan, want choices) (choices, bool) {
 	where := "in Proton"
 	if !p.toProton {
 		where = "locally"
@@ -305,13 +294,17 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 		text   string
 		colour func(string) string
 	}{
-		{p.Creates, &want.create, "Create " + rules(len(p.Creates)), createColour},
-		{p.Updates, &want.update, "Update " + rules(len(p.Updates)), updateColour},
-		{p.Deletes, &want.delete, "Delete " + rules(len(p.Deletes)) + " that only exist " + where, deleteColour},
+		{p.Creates, &want.create, "Create " + filters(len(p.Creates)), createColour},
+		{p.Updates, &want.update, "Update " + filters(len(p.Updates)), updateColour},
+		{p.Deletes, &want.delete, "Delete " + filters(len(p.Deletes)) + " that only exist " + where, deleteColour},
 	}
 	const (
-		goOn, dryRun, details, cancel = 4, 5, 7, 8
+		goOn, dryRun, cancel = 4, 5, 6
 	)
+	// chosen is what the boxes say right now.
+	chosen := func(rows []ui.Row) choices {
+		return choices{rows[0].On, rows[1].On, rows[2].On}
+	}
 	for {
 		var rows []ui.Row
 		for _, k := range kinds {
@@ -321,35 +314,38 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 			}
 			rows = append(rows, r)
 		}
-		rows = append(rows, ui.Row{}, ui.Row{Text: "Go to confirmation"}, ui.Row{Text: "Verify with a dry-run"}, ui.Row{}, ui.Row{Text: "View details"}, ui.Row{Text: "Cancel"})
+		rows = append(rows, ui.Row{}, ui.Row{Text: "Sync filters"}, ui.Row{Text: "Verify with a dry-run"}, ui.Row{Text: "Cancel"})
 
-		header := []string{heading(p.title()), ""}
-		if w := p.filtered(want).warning(); w != "" {
-			header = append(header, w, "")
-		}
-		header = append(header, backupNote(p.dest(), backup)...)
-		header = append(header, "")
-		i, after, ok := d.showScreen(header, rows)
+		i, after, ok := d.showLive(func(rows []ui.Row) []string {
+			f := p.filtered(chosen(rows))
+			header := []string{heading(p.title()), ""}
+			if w := f.warning(); w != "" {
+				header = append(header, w, "")
+			}
+			return append(header, strings.TrimRight(f.details(), "\n"), "")
+		}, rows)
 		for j, k := range kinds {
 			*k.on = after[j].On
 		}
 		switch {
 		case !ok || i == cancel:
 			return want, false
-		case i == details:
-			fmt.Fprint(os.Stderr, p.details()+"\n")
-			continue
 		case i == dryRun:
-			fmt.Fprintln(os.Stderr, heading(p.title())+dim("  (dry run, nothing changed)"))
-			fmt.Fprint(os.Stderr, p.filtered(want).details())
-			if w := p.filtered(want).warning(); w != "" {
-				fmt.Fprintln(os.Stderr, w)
+			f := p.filtered(want)
+			header := []string{heading(p.title()), ""}
+			if w := f.warning(); w != "" {
+				header = append(header, w, "")
 			}
-			fmt.Fprintln(os.Stderr, backupLine(p.dest(), backup))
-			fmt.Fprintln(os.Stderr)
-			d.waitForKey()
-			fmt.Fprintln(os.Stderr)
-			continue
+			header = append(header, strings.TrimRight(f.details(), "\n"), "")
+			header = append(header, p.checks()...)
+			header = append(header, "")
+			j, _, ok := d.showScreen(header, []ui.Row{{Text: "Sync filters"}, {Text: "Cancel"}})
+			switch {
+			case !ok:
+				continue
+			case j == 1:
+				return want, false
+			}
 		case i != goOn:
 			continue
 		}
@@ -357,36 +353,24 @@ func askSync(p *syncPlan, want choices, backup string) (choices, bool) {
 			fmt.Fprintln(os.Stderr, "Tick at least one kind of change.")
 			continue
 		}
-		if confirmSync(p, want, backup) {
-			return want, true
-		}
+		return want, true
 	}
 }
 
-// confirmSync shows a short summary and asks to start. False goes back.
-func confirmSync(p *syncPlan, want choices, backup string) bool {
-	width := termWidth()
-	line := func(mark, verb string, items []item, colour func(string) string) string {
-		text := fmt.Sprintf("%-3s %s %s", mark, verb, rules(len(items)))
-		list := " (" + strings.Join(names(items), ", ") + ")"
-		return colour(text + fit(list, max(10, width-len(text)-2)))
+// checks are the lines of a dry run that say what was verified.
+func (p *syncPlan) checks() []string {
+	var bad []string
+	for _, it := range append(slices.Clone(p.Creates), p.Updates...) {
+		if r := sieve.Check(it.Name+".sieve", it.Source); len(r.Problems) > 0 {
+			bad = append(bad, it.Name)
+		}
 	}
-	header := []string{heading("Confirm " + p.verb()), ""}
-	if want.create && len(p.Creates) > 0 {
-		header = append(header, line("+", "Create", p.Creates, createColour))
+	lines := []string{"✅ Sieve filters are valid"}
+	if len(bad) > 0 {
+		lines = []string{red("❌ Sieve filters are not valid: " + strings.Join(bad, ", "))}
 	}
-	if want.update && len(p.Updates) > 0 {
-		header = append(header, line("+/-", "Update", p.Updates, updateColour))
+	if p.toProton {
+		lines = append(lines, "✅ Proton dry-run succeeded")
 	}
-	if want.delete && len(p.Deletes) > 0 {
-		header = append(header, line("-", "Delete", p.Deletes, deleteColour))
-	}
-	header = append(header, "")
-	if w := p.filtered(want).warning(); w != "" {
-		header = append(header, w, "")
-	}
-	header = append(header, backupNote(p.dest(), backup)...)
-	header = append(header, "")
-	i, _, ok := d.showScreen(header, []ui.Row{{Text: "Start " + p.verb() + " now"}, {Text: "Back"}})
-	return ok && i == 0
+	return lines
 }

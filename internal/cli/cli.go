@@ -44,7 +44,7 @@ var menu = []menuItem{
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
 	{label: "delete", args: []string{"delete"}, short: "Delete filters"},
 	{label: "run", args: []string{"run"}, short: "Run filters on existing mail"},
-	{label: "restore", args: []string{"restore"}, short: "Restore filters from a backup"},
+	{label: "backup", args: []string{"backup"}, short: "Show backups"},
 	{},
 	{group: "verify"},
 	{label: "lint", args: []string{"lint"}},
@@ -182,24 +182,19 @@ func init() {
 			run:      runCmd,
 		},
 		{
-			name:  "restore",
-			short: "Restore a side from one of its backups",
-			long: "Lists the backups taken before each sync, copy and delete, newest first.\n" +
-				"Choosing one makes that side match it again: rules are created, updated or\n" +
-				"deleted, and you can untick any kind first. The side's current rules are\n" +
-				"backed up before anything changes, so a restore can be undone.\n\n" +
-				"With a backup's name, such as 20261220T201100Z, restores that one;\n" +
-				"--side picks a side if both have it. Restoring proton needs a session.",
-			env:      accessTokenEnv,
-			examples: []string{"restore", "restore --side proton --dry-run 20261220T201100Z", "restore --side local --no-confirm 20261220T201100Z"},
-			run:      runRestore,
+			name:  "backup",
+			short: "Show backups",
+			long: "Lists the backups taken before each sync, copy and delete, newest first,\n" +
+				"for each side. Choose one to open its folder, then copy the filters you\n" +
+				"want from there.",
+			run: runBackup,
 		},
 		{
 			name:  "sync",
 			short: "Make one side match the other",
 			long: "Compares the .sieve files in the filters folder with Proton Mail, then lets\n" +
-				"you tick what to do: create rules that only exist on the source side,\n" +
-				"update rules that differ, and delete rules that only exist on the side being\n" +
+				"you tick what to do: create filters that only exist on the source side,\n" +
+				"update filters that differ, and delete filters that only exist on the side being\n" +
 				"changed. 'Verify with a dry-run' shows the result first.\n\n" +
 				"--from local --to proton changes Proton Mail; every script is linted offline\n" +
 				"and checked by Proton first. --from proton --to local changes the files. A\n" +
@@ -435,8 +430,6 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 		usage = "[name...] [flags]"
 	case "settings":
 		usage = "[<name> <value>] [flags]"
-	case "restore":
-		usage = "[backup] [flags]"
 	}
 	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.path, usage)
 	if len(c.sub) > 0 {

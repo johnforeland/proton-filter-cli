@@ -47,6 +47,11 @@ func defaultShowGrid(header, cols []string, rows [][]ui.Cell, actions []ui.Row, 
 	return ui.ShowGrid(style(), header, cols, rows, actions, at)
 }
 
+// defaultShowBox shows a grid drawn as a bordered table.
+func defaultShowBox(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
+	return ui.ShowBoxGrid(style(), header, cols, rows, actions, at)
+}
+
 // ---- diff ----
 
 func same(local, remote string) bool { return sieve.Same(local, remote) }
