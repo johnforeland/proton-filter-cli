@@ -80,7 +80,7 @@ func TestHelp_PerCommand(t *testing.T) {
 func TestDispatch_OldFilterCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"fetch"}, {"sync", "cloud"}, {"sync", "local"}} {
+	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"restore"}, {"fetch"}, {"sync", "cloud"}, {"sync", "local"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -150,7 +150,7 @@ func TestMenu_Layout(t *testing.T) {
 	for _, r := range rows {
 		text = append(text, plain(r.Text))
 	}
-	for _, want := range []string{"[sync]", "sync to proton  Sync local filters to Proton", "sync local      Sync local filters with Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
+	for _, want := range []string{"[sync]", "sync to proton  Make Proton match local filters", "sync local      Make local filters match Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
 		if !slices.Contains(text, want) {
 			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}

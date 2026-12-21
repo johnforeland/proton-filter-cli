@@ -2,12 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -56,10 +56,13 @@ func confirmChanges(title string, blocks []block, colour func(string) string, st
 }
 
 // done prints the blocks of what was done, then where each side's old
-// filters went.
+// filters went. After a failure the blocks hold only what worked, so the
+// backups are named even when nothing did.
 func done(blocks []block, colour func(string) string, dirs map[string]string) {
-	fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
-	fmt.Println()
+	if len(blocks) > 0 {
+		fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
+		fmt.Println()
+	}
 	backedUp(dirs)
 }
 
@@ -87,6 +90,37 @@ func (p copyPlan) sides() []string {
 		s = append(s, sideProton)
 	}
 	return s
+}
+
+// blocks describes the plan, one block per direction. line is a format for
+// its sentence, given "filter(s)", the side from and the side to.
+func (p copyPlan) blocks(line func(f, from, to string) string) []block {
+	var out []block
+	for _, c := range []struct {
+		names    []string
+		from, to string
+	}{{p.toProton, "local", "Proton"}, {p.toLocal, "Proton", "local"}} {
+		if len(c.names) > 0 {
+			out = append(out, block{line(plural(len(c.names), "filter", "filters"), c.from, c.to), c.names})
+		}
+	}
+	return out
+}
+
+// lintCopy checks the scripts of the named local filters offline, so a
+// broken one stops the copy before anything is sent or backed up.
+func lintCopy(dir string, local map[string]string, names []string) bool {
+	subset := map[string]string{}
+	for _, n := range names {
+		if s, ok := local[n]; ok {
+			subset[n] = s
+		}
+	}
+	if !checkScripts(dir, subset) {
+		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
+		return false
+	}
+	return true
 }
 
 func runCopy(args []string) int {
@@ -126,13 +160,28 @@ func runCopy(args []string) int {
 	if !ok {
 		return 1
 	}
+	// Named filters are linted before the session token is spent.
+	named := len(wanted) > 0 || *all
+	if named && dst == sideProton && !*skipCheck {
+		local, ok := loadLocal(dir, true)
+		if !ok {
+			return 1
+		}
+		names := wanted
+		if *all {
+			names = slices.Collect(maps.Keys(local))
+		}
+		if !lintCopy(dir, local, names) {
+			return 1
+		}
+	}
 	b, client, ok := openBoth(common, dir, true)
 	if !ok {
 		return 1
 	}
 
 	var plan copyPlan
-	if len(wanted) > 0 || *all {
+	if named {
 		plan, ok = namedCopy(b, src, dst, wanted, *all)
 		if !ok {
 			return 1
@@ -152,17 +201,29 @@ func runCopy(args []string) int {
 		return 0
 	}
 
-	var blocks, finished []block
-	for _, c := range []struct {
-		names    []string
-		from, to string
-	}{{plan.toProton, "local", "Proton"}, {plan.toLocal, "Proton", "local"}} {
-		if len(c.names) > 0 {
-			f := plural(len(c.names), "filter", "filters")
-			blocks = append(blocks, block{"Copy the following " + f + " from " + c.from + " → " + c.to + ":", c.names})
-			finished = append(finished, block{"Copied the following " + f + " to " + c.to + ":", c.names})
+	// Picked filters are linted here; Proton then checks every script to be
+	// sent, before anything is asked, backed up or changed.
+	var prepared *syncer.Result
+	if len(plan.toProton) > 0 {
+		if !named && !*skipCheck && !lintCopy(dir, b.local, plan.toProton) {
+			return 1
+		}
+		subset := map[string]string{}
+		for _, n := range plan.toProton {
+			subset[n] = b.local[n]
+		}
+		spin("Checking scripts with Proton Mail…")
+		prepared, err = syncer.Prepare(subset, filterList(b.remote), client, syncer.Options{})
+		stopSpinner()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: copy failed: %v\n", err)
+			return 1
 		}
 	}
+
+	blocks := plan.blocks(func(f, from, to string) string {
+		return "Copy the following " + f + " from " + from + " → " + to + ":"
+	})
 	dirs := backups(set, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Copy") + dim("  (dry run, nothing changed)"))
@@ -179,22 +240,27 @@ func runCopy(args []string) int {
 			d.skipPause = true
 			return 0
 		}
+		if !unchanged(client, b.remote) {
+			return 1
+		}
 	}
 	if !writeBackups(set, dirs, b, copyEvents(b, plan, common.account(), dir)) {
 		return 1
 	}
 
-	exit := 0
-	if len(plan.toProton) > 0 {
-		exit = max(exit, copyToProton(b, client, dir, plan.toProton, *skipCheck))
+	// What worked, which after a failure is less than the plan.
+	var copied copyPlan
+	if prepared != nil {
+		copied.toProton = copyToProton(prepared, client)
 	}
 	if len(plan.toLocal) > 0 {
-		exit = max(exit, copyToLocal(b, dir, plan.toLocal))
+		copied.toLocal = copyToLocal(b, dir, plan.toLocal)
 	}
-	if exit == 0 {
-		done(finished, createColour, dirs)
+	done(copied.blocks(func(f, _, to string) string { return "Copied the following " + f + " to " + to + ":" }), createColour, dirs)
+	if len(copied.toProton) < len(plan.toProton) || len(copied.toLocal) < len(plan.toLocal) {
+		return 1
 	}
-	return exit
+	return 0
 }
 
 // namedCopy picks the rules the command line names (or all of them) on the
@@ -278,31 +344,28 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 	}
 }
 
-func copyToProton(b both, client *api.Client, dir string, names []string, skipCheck bool) int {
-	subset := map[string]string{}
-	for _, n := range names {
-		subset[n] = b.local[n]
-	}
-	if !skipCheck && !checkScripts(dir, subset) {
-		fmt.Fprintln(os.Stderr, "Nothing was sent to Proton. If Proton accepts a script that lint rejects, pass --skip-lint.")
-		return 1
-	}
+// copyToProton makes the prepared changes and returns the names that worked.
+func copyToProton(prepared *syncer.Result, client syncer.FilterClient) []string {
 	spin("Copying to Proton Mail…")
-	result, err := syncer.Sync(subset, client, syncer.Options{})
+	syncer.Apply(prepared, client)
 	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: copy failed: %v\n", err)
-		return 1
+	reportErrors(prepared)
+	var copied []string
+	for _, c := range prepared.Changes {
+		if c.Err == nil && (c.Action == syncer.ActionCreate || c.Action == syncer.ActionUpdate) {
+			copied = append(copied, c.Name)
+		}
 	}
-	return reportErrors(result)
+	return copied
 }
 
-func copyToLocal(b both, dir string, names []string) int {
+// copyToLocal writes the files and returns the names that worked.
+func copyToLocal(b both, dir string, names []string) []string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+		return nil
 	}
-	exit := 0
+	var copied []string
 	for _, n := range names {
 		file, err := sieve.FileName(n)
 		if err == nil {
@@ -310,11 +373,11 @@ func copyToLocal(b both, dir string, names []string) int {
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			exit = 1
 			continue
 		}
+		copied = append(copied, n)
 	}
-	return exit
+	return copied
 }
 
 // ---- delete ----
@@ -366,6 +429,17 @@ func (p deletePlan) sides() []string {
 		s = append(s, sideProton)
 	}
 	return s
+}
+
+// blocks describes the plan, one block per group; verb is "Delete" or
+// "Deleted".
+func (p deletePlan) blocks(verb string) []block {
+	var out []block
+	for _, g := range p.groups() {
+		f := plural(len(g.names), "filter", "filters")
+		out = append(out, block{verb + " the following " + f + " " + g.where + ":", g.names})
+	}
+	return out
 }
 
 func runDelete(args []string) int {
@@ -426,12 +500,7 @@ func runDelete(args []string) int {
 		return 0
 	}
 
-	var blocks, finished []block
-	for _, g := range plan.groups() {
-		f := plural(len(g.names), "filter", "filters")
-		blocks = append(blocks, block{"Delete the following " + f + " " + g.where + ":", g.names})
-		finished = append(finished, block{"Deleted the following " + f + " " + g.where + ":", g.names})
-	}
+	blocks := plan.blocks("Delete")
 	dirs := backups(set, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Delete") + dim("  (dry run, nothing changed)"))
@@ -448,28 +517,34 @@ func runDelete(args []string) int {
 			d.skipPause = true
 			return 0
 		}
+		if !unchanged(client, b.remote) {
+			return 1
+		}
 	}
 	if !writeBackups(set, dirs, b, deleteEvents(b, plan, common.account(), dir)) {
 		return 1
 	}
 
-	exit := 0
+	var deleted deletePlan
 	for _, n := range plan.local {
 		if err := os.Remove(filepath.Join(dir, n+".sieve")); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			exit = 1
+			continue
 		}
+		deleted.local = append(deleted.local, n)
 	}
 	for _, n := range plan.proton {
 		if err := client.DeleteFilter(b.remote[n].ID); err != nil {
 			fmt.Fprintf(os.Stderr, "error: deleting %q from Proton Mail: %v\n", n, err)
-			exit = 1
+			continue
 		}
+		deleted.proton = append(deleted.proton, n)
 	}
-	if exit == 0 {
-		done(finished, deleteColour, dirs)
+	done(deleted.blocks("Deleted"), deleteColour, dirs)
+	if len(deleted.local) < len(plan.local) || len(deleted.proton) < len(plan.proton) {
+		return 1
 	}
-	return exit
+	return 0
 }
 
 // pickDelete shows the Local / Proton / Both grid. only limits the choice to

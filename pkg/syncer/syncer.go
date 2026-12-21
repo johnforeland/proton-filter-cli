@@ -61,6 +61,8 @@ type Change struct {
 	// Remote is the server's script before the change, for updates and
 	// deletes; Local is the local script, for creates and updates.
 	Remote, Local string
+	// Status is the server filter's status, which an update keeps.
+	Status int
 	// Err is set if applying the change failed.
 	Err error
 }
@@ -96,15 +98,34 @@ type FilterClient interface {
 // if a script is invalid or if two server filters share a name. Failures while
 // applying changes are collected in the Result instead.
 func Sync(local map[string]string, client FilterClient, opts Options) (*Result, error) {
-	if opts.Delete && !opts.UpdateOnly && !opts.AllowEmpty && len(local) == 0 {
+	if opts.wipes(local) {
 		return nil, ErrNothingToKeep
 	}
-
 	remote, err := client.ListFilters()
 	if err != nil {
 		return nil, fmt.Errorf("listing remote filters: %w", err)
 	}
+	result, err := Prepare(local, remote, client, opts)
+	if err != nil || opts.DryRun {
+		return result, err
+	}
+	Apply(result, client)
+	return result, nil
+}
 
+// wipes reports whether these options would delete every server filter
+// without having been told that is wanted.
+func (o Options) wipes(local map[string]string) bool {
+	return o.Delete && !o.UpdateOnly && !o.AllowEmpty && len(local) == 0
+}
+
+// Prepare works out what Sync would do to the server filters in remote,
+// which the caller has listed, and has the server check the scripts. Nothing
+// is changed: pass the result to Apply to make exactly these changes.
+func Prepare(local map[string]string, remote []api.Filter, client FilterClient, opts Options) (*Result, error) {
+	if opts.wipes(local) {
+		return nil, ErrNothingToKeep
+	}
 	remoteByName := make(map[string]api.Filter, len(remote))
 	for _, f := range remote {
 		if _, exists := remoteByName[f.Name]; exists {
@@ -112,32 +133,60 @@ func Sync(local map[string]string, client FilterClient, opts Options) (*Result, 
 		}
 		remoteByName[f.Name] = f
 	}
-
 	changes, err := plan(local, remoteByName, client, opts)
 	if err != nil {
 		return nil, err
 	}
+	return &Result{Changes: changes}, nil
+}
 
-	result := &Result{Changes: changes}
-	if opts.DryRun {
-		return result, nil
-	}
+// Apply makes the changes in r, without listing the server again. A change
+// that fails is recorded in it and the rest go on.
+func Apply(r *Result, client FilterClient) {
 	// Deletes go first, so they free room before anything is created: Proton's
 	// free plan allows one active filter, and renaming a file with Delete
 	// is a create plus a delete.
 	for _, deletes := range []bool{true, false} {
-		for i := range result.Changes {
-			c := &result.Changes[i]
+		for i := range r.Changes {
+			c := &r.Changes[i]
 			if (c.Action == ActionDelete) != deletes {
 				continue
 			}
-			if err := apply(c, local[c.Name], remoteByName[c.Name], client); err != nil {
+			if err := apply(c, client); err != nil {
 				c.Err = err
-				result.Errors = append(result.Errors, fmt.Errorf("%s %q: %w", c.Action, c.Name, err))
+				r.Errors = append(r.Errors, fmt.Errorf("%s %q: %w", c.Action, c.Name, err))
 			}
 		}
 	}
-	return result, nil
+}
+
+// Only is the result with the kinds of change that aren't wanted left out.
+func (r *Result) Only(create, update, del bool) *Result {
+	out := &Result{}
+	for _, c := range r.Changes {
+		if c.Action == ActionCreate && !create || c.Action == ActionUpdate && !update || c.Action == ActionDelete && !del {
+			continue
+		}
+		out.Changes = append(out.Changes, c)
+	}
+	return out
+}
+
+// Plan is the creates, updates and deletes of the result.
+func (r *Result) Plan() *Plan {
+	p := &Plan{}
+	for _, c := range r.Changes {
+		it := Item{c.Name, c.Local, c.Remote}
+		switch c.Action {
+		case ActionCreate:
+			p.Creates = append(p.Creates, it)
+		case ActionUpdate:
+			p.Updates = append(p.Updates, it)
+		case ActionDelete:
+			p.Deletes = append(p.Deletes, it)
+		}
+	}
+	return p
 }
 
 // plan works out the changes in a stable order and checks the scripts they need.
@@ -167,7 +216,7 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 		if exists {
 			action = ActionUpdate
 		}
-		changes = append(changes, Change{Action: action, Name: name, ID: f.ID, Remote: f.Sieve, Local: local[name]})
+		changes = append(changes, Change{Action: action, Name: name, ID: f.ID, Status: f.Status, Remote: f.Sieve, Local: local[name]})
 	}
 	if len(invalid) > 0 {
 		return nil, errors.Join(invalid...)
@@ -185,16 +234,16 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 	return changes, nil
 }
 
-func apply(c *Change, script string, remote api.Filter, client FilterClient) error {
+func apply(c *Change, client FilterClient) error {
 	switch c.Action {
 	case ActionCreate:
-		created, err := client.CreateFilter(c.Name, script)
+		created, err := client.CreateFilter(c.Name, c.Local)
 		if err != nil {
 			return err
 		}
 		c.ID = created.ID
 	case ActionUpdate:
-		_, err := client.UpdateFilter(c.ID, c.Name, script, remote.Status)
+		_, err := client.UpdateFilter(c.ID, c.Name, c.Local, c.Status)
 		return err
 	case ActionDelete:
 		return client.DeleteFilter(c.ID)

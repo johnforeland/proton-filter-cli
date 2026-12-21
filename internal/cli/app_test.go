@@ -33,6 +33,13 @@ type fakeAPI struct {
 	empty bool
 	// disabled serves the filter switched off.
 	disabled bool
+	// changed serves another script for "old" after the first list.
+	changed bool
+	// reject makes Proton's script check find an issue.
+	reject bool
+	// failWrite is a method, such as "POST", that the filter endpoints refuse.
+	failWrite string
+	lists     int
 }
 
 func (f *fakeAPI) mutations() []string {
@@ -91,6 +98,10 @@ func setup(t *testing.T, f *fakeAPI) {
 		} else {
 			f.calls = append(f.calls, r.Method)
 		}
+		if f.failWrite == r.Method {
+			refuse(w)
+			return
+		}
 		if f.empty {
 			_, _ = w.Write([]byte(`{"Code":1000,"Filters":[],"Filter":{"ID":"2"}}`))
 			return
@@ -99,7 +110,14 @@ func setup(t *testing.T, f *fakeAPI) {
 		if f.disabled {
 			status = 0
 		}
-		_, _ = fmt.Fprintf(w, `{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":%d,"Sieve":"keep;"}],"Filter":{"ID":"2"}}`, status)
+		script := "keep;"
+		if r.Method == http.MethodGet {
+			f.lists++
+			if f.changed && f.lists > 1 {
+				script = "discard;"
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"Code":1000,"Filters":[{"ID":"1","Name":"old","Status":%d,"Sieve":%q}],"Filter":{"ID":"2"}}`, status, script)
 	})
 	mux.HandleFunc("POST /mail/v4/messages/apply-filters", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -115,14 +133,26 @@ func setup(t *testing.T, f *fakeAPI) {
 		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/check", func(w http.ResponseWriter, _ *http.Request) {
+		if f.reject {
+			_, _ = w.Write([]byte(`{"Code":1000,"Issues":[{"LineNumber":1,"Message":"no"}]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Issues":[]}`))
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
+		if f.failWrite == r.Method {
+			refuse(w)
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1"}}`))
 	})
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
+		if f.failWrite == r.Method {
+			refuse(w)
+			return
+		}
 		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	srv := httptest.NewServer(mux)
@@ -147,6 +177,12 @@ func setup(t *testing.T, f *fakeAPI) {
 	for _, name := range []string{"PROTON_UID", "PROTON_ACCESS_TOKEN", "PROTON_USERNAME", "PROTON_PASSWORD", "PROTON_CREDENTIALS_FILE"} {
 		t.Setenv(name, "")
 	}
+}
+
+// refuse answers a write with an error.
+func refuse(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_, _ = w.Write([]byte(`{"Code":2000,"Error":"refused"}`))
 }
 
 func save(t *testing.T, store credentials.Store, profile, uid, token string) {

@@ -49,19 +49,7 @@ func PlanToProton(local map[string]string, client FilterClient) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{}
-	for _, c := range result.Changes {
-		it := Item{c.Name, c.Local, c.Remote}
-		switch c.Action {
-		case ActionCreate:
-			p.Creates = append(p.Creates, it)
-		case ActionUpdate:
-			p.Updates = append(p.Updates, it)
-		case ActionDelete:
-			p.Deletes = append(p.Deletes, it)
-		}
-	}
-	return p, nil
+	return result.Plan(), nil
 }
 
 // PlanToLocal plans changing the local files to match Proton. It fails if a
