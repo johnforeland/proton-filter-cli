@@ -7,7 +7,7 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 ## Commands
 
 - `make build`, `make test`, `go vet ./...`, `go vet -tags live ./...`, `go vet -tags demo ./...`, `gofmt -l .`
-- `make demo` re-records `docs/demo-sync.gif` and `docs/demo-login.gif` (needs `vhs` and `gifsicle`).
+- `make demo` re-records the GIFs in `docs/` (sync, copy, delete, login) (needs `vhs` and `gifsicle`).
 - `proton-filter-dev lint --profile test --filters-dir <dir>` checks `.sieve` files offline.
 - `make install-dev` installs this checkout as `proton-filter-dev`.
 - Tests are offline (`httptest`, go-keyring's `MockInit`). `internal/cli/live_test.go` (tag `live`) runs in CI against the test account and deletes every filter there; dry-run tests must keep the write guard and the before/after snapshot.
@@ -24,7 +24,7 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 
 ## Rules
 
-- The demo must always match the CLI. Any change to `sync --from local --to proton` or `login` (command, flags, screens, prompts, wording, colours, menu entry) or to the endpoints `pkg/api` and `pkg/auth` call is made in the same PR in `demo/` (tapes, sample files, mock server; `demo/server/main_test.go` fails when the mock no longer answers them), and `make demo` is re-run so both GIFs are committed up to date. A new command or flow worth showing gets its own tape and GIF, and a `make demo` line.
+- The demo must always match the CLI. Any change to `sync --from local --to proton`, `copy`, `delete` or `login` (command, flags, screens, prompts, wording, colours, menu entry) or to the endpoints `pkg/api` and `pkg/auth` call is made in the same PR in `demo/` (tapes, sample files, mock server; `demo/server/main_test.go` fails when the mock no longer answers them), and `make demo` is re-run so the GIFs are committed up to date. A new command or flow worth showing gets its own tape and GIF, and a `make demo` line.
 - Keep everything the program prints slim. The reader is someone who manages Proton filters from a terminal and understands what they chose: no explanations, tips, hints or summaries of what a screen already shows. A screen needs a title, its choices, and at most one short line of context. Don't repeat the same notice in several places.
 - Spacing: `main()` prints one blank line at startup in a terminal, and the menu prints one blank line after a command's output. Screens, grids and prompts add no blank lines of their own, and headers don't start with one.
 

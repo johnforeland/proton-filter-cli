@@ -51,6 +51,10 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 <img src="docs/demo-login.gif" width="800" alt="proton-filter login: a QR code is shown, and the session is saved once a signed-in Proton app approves it" />
 
+| `copy` | `delete` |
+|---|---|
+| <img src="docs/demo-copy.gif" width="400" alt="proton-filter copy: a diff is viewed side by side, a filter is ticked for Proton, and the copy is confirmed" /> | <img src="docs/demo-delete.gif" width="400" alt="proton-filter delete: two filters that only exist on Proton are ticked, and the delete is confirmed" /> |
+
 ## Commands
 
 | Command | Description |

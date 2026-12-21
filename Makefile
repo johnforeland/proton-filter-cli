@@ -55,6 +55,6 @@ list: build
 ## gifsicle. Runs a demo build (tag 'demo') against a mock Proton on
 ## 127.0.0.1: no real profile, keyring or network. Run it whenever a command,
 ## flag, prompt or menu entry changes.
-DEMOS := sync run login
+DEMOS := sync copy delete run login
 demo:
 	for d in $(DEMOS); do vhs demo/$$d.tape && gifsicle -O3 --lossy=30 --colors 128 docs/demo-$$d.gif -o docs/demo-$$d.gif || exit 1; done
