@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -111,14 +112,46 @@ func showQR(code string) error {
 	return nil
 }
 
+// saveLogin saves a new session and ends the one it replaces, so no session
+// is left on Proton that nothing here remembers.
 func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 	store := common.store()
-	if err := store.Save(common.profile, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken}); err != nil {
+	old, err := replaceSession(store, common.profile, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken})
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: saving the session: %v\n", err)
+		_ = auth.Revoke(d.apiBase, creds.UID, creds.AccessToken)
 		return 1
+	}
+	if old != nil && old.UID != creds.UID {
+		endSession(old)
 	}
 	fmt.Fprintf(os.Stderr, "\nLogin successful. Session saved to %s.\n", store.Describe(common.profile))
 	return 0
+}
+
+// replaceSession saves the profile's new session and returns the one it had,
+// if that could be read.
+func replaceSession(store credentials.Store, profile string, next *credentials.Credentials) (old *credentials.Credentials, err error) {
+	release, err := lockProfile(profile)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	old, _ = store.Load(profile) // a damaged entry is what login repairs
+	return old, store.Save(profile, next)
+}
+
+// endSession signs out a session that is no longer saved.
+func endSession(old *credentials.Credentials) {
+	spin("Signing out the previous session…")
+	access, _, err := auth.RefreshTokens(d.apiBase, old.UID, old.RefreshToken)
+	if err == nil {
+		err = auth.Revoke(d.apiBase, old.UID, access)
+	}
+	stopSpinner()
+	if err != nil && !errors.Is(err, auth.ErrSessionExpired) {
+		fmt.Fprintf(os.Stderr, "warning: the previous session is still active on Proton: %v\n", err)
+	}
 }
 
 // waitForCAPTCHA prints the CAPTCHA link and waits for Enter. It reads

@@ -109,3 +109,38 @@ func TestUnifiedDiff_Colour(t *testing.T) {
 		t.Errorf("same: %q", got)
 	}
 }
+
+func TestList_DiffAtTerminal(t *testing.T) {
+	signedIn(t)
+	atTerminal(t)
+	d.colour = false
+	dir := dirWith(t, map[string]string{"old": "stop;"})
+	gridAnswers(t)
+	out := stdout(t, func() {
+		if exit := runList([]string{"--filters-dir", dir, "--diff"}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if !strings.Contains(out, "+stop;") {
+		t.Errorf("no diff:\n%s", out)
+	}
+}
+
+// What couldn't be written isn't recorded in filters.json.
+func TestSyncToLocal_StateLeavesOutWhatFailed(t *testing.T) {
+	f := signedIn(t)
+	f.disabled = true
+	dir := dirWith(t, map[string]string{})
+	// A folder where the file would go, so creating it fails.
+	if err := os.Mkdir(filepath.Join(dir, "old.sieve"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "local", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("exit = %d, want 1", exit)
+		}
+	})
+	if s := stateIn(t, dir); s != nil && (len(s.Disabled) != 0 || len(s.Order) != 0) {
+		t.Errorf("filters.json = %+v", s)
+	}
+}

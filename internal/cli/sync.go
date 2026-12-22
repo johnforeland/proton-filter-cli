@@ -162,6 +162,7 @@ func runSync(args []string) int {
 	noOrder := fs.Bool("no-order", false, "Don't change the order of the filters")
 	showDiffs := fs.Bool("diff", false, "With --dry-run: also print the differences, git style")
 	exitCode := fs.Bool("exit-code", false, "With --dry-run: exit with 2 if there is something to change")
+	allowEmpty := fs.Bool("allow-empty", false, "With --no-confirm: delete every filter on Proton when there are no local ones")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
@@ -278,6 +279,12 @@ func runSync(args []string) int {
 		return 0
 	}
 	if *noConfirm {
+		// An empty folder is more often a mistake than a wish, and here nobody
+		// is asked.
+		if toProton && len(local) == 0 && len(chosen.Deletes) > 0 && !*allowEmpty {
+			fmt.Fprintf(os.Stderr, "error: there are no local filters, so this would delete all %d filters on Proton; pass --allow-empty to do that\n", len(chosen.Deletes))
+			return 1
+		}
 		if w := plan.filtered(want).warning(); w != "" {
 			fmt.Fprintln(os.Stderr, w)
 		}
@@ -303,7 +310,9 @@ func runSync(args []string) int {
 		exit = applyToProton(protonChanges(prepared, want), client)
 	} else {
 		_, next, _ := localState(want)
-		exit = applyToLocal(chosen, dir)
+		var failed []string
+		exit, failed = applyToLocal(chosen, dir)
+		keepFailed(next, state, failed)
 		if saved, err := saveState(dir, state, next); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			exit = 1
@@ -341,11 +350,17 @@ func applyToProton(result *syncer.Result, client syncer.FilterClient) int {
 	return reportErrors(result)
 }
 
-func applyToLocal(p *syncPlan, dir string) int {
+// applyToLocal makes the plan's changes and returns the exit code and the
+// names of the filters that failed.
+func applyToLocal(p *syncPlan, dir string) (int, []string) {
 	res, err := syncer.ApplyToLocal(dir, p.Plan)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		return 1
+		var all []string
+		for _, c := range p.changes() {
+			all = append(all, c.Name)
+		}
+		return 1, all
 	}
 	exit := 0
 	for _, e := range res.Errors {
@@ -353,7 +368,7 @@ func applyToLocal(p *syncPlan, dir string) int {
 		exit = 1
 	}
 	fmt.Printf("Created %s, updated %s, deleted %s in %s.\n", filters(res.Created), filters(res.Updated), filters(res.Deleted), dir)
-	return exit
+	return exit, res.Failed
 }
 
 // ---- the questions ----

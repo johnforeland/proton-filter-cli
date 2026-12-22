@@ -31,7 +31,7 @@ func runLogout(args []string) int {
 	}
 
 	spin("Signing out…")
-	access, _, err := rotate(store, common.profile, stored.UID, stored.RefreshToken)
+	access, err := rotate(store, common.profile, stored.UID)
 	if err == nil {
 		err = auth.Revoke(d.apiBase, stored.UID, access)
 	}

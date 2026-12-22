@@ -68,6 +68,10 @@ func writeFile(t *testing.T, content string) string {
 func useStore(t *testing.T, testRefresh string) credentials.Store {
 	t.Helper()
 	keyring.MockInit()
+	// Locks go to a temporary folder, never the real one.
+	previousDir, dir := lockDir, t.TempDir()
+	lockDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { lockDir = previousDir })
 	mem := credentials.Keyring{}
 	if err := mem.Save("default", &credentials.Credentials{UID: "real", RefreshToken: "real"}); err != nil {
 		t.Fatal(err)

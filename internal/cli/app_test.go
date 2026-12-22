@@ -401,7 +401,8 @@ func TestRunSync(t *testing.T) {
 		{name: "no terminal and no --no-confirm changes nothing", files: []string{"new"}, wantExit: 1, wantRefreshes: 1},
 		{name: "--no-confirm deletes first, then creates", files: []string{"new"}, args: []string{"--no-confirm"}, wantMutations: []string{"DELETE", "POST"}, wantRefreshes: 1},
 		{name: "--dry-run changes nothing", files: []string{"new"}, args: []string{"--dry-run"}, wantRefreshes: 1},
-		{name: "an empty folder warns and deletes everything, after a backup", args: []string{"--no-confirm"}, wantMutations: []string{"DELETE"}, wantRefreshes: 1},
+		{name: "an empty folder is refused without --allow-empty", args: []string{"--no-confirm"}, wantExit: 1, wantRefreshes: 1},
+		{name: "--allow-empty warns and deletes everything, after a backup", args: []string{"--no-confirm", "--allow-empty"}, wantMutations: []string{"DELETE"}, wantRefreshes: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

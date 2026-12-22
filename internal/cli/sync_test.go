@@ -307,12 +307,12 @@ func TestScreen_Keys(t *testing.T) {
 	// Down skips the disabled row and the gap; space unticks; enter on an
 	// action chooses it.
 	k := keys{"\x1b[B", " ", "\x1b[B", "\r"}
-	i, after, ok := ui.Screen(&k, &bytes.Buffer{}, []string{"title"}, rows)
+	i, after, ok := ui.Screen(&k, &bytes.Buffer{}, []string{"title"}, rows, 0, 0)
 	if !ok || i != 4 || after[2].On || !after[0].On || after[1].On {
 		t.Errorf("got %d, %v, rows %+v", i, ok, after)
 	}
 	k = keys{"\x1b"}
-	if _, _, ok := ui.Screen(&k, &bytes.Buffer{}, nil, rows); ok {
+	if _, _, ok := ui.Screen(&k, &bytes.Buffer{}, nil, rows, 0, 0); ok {
 		t.Error("esc chose something")
 	}
 }
@@ -328,7 +328,7 @@ func TestScreen_LiveHeader(t *testing.T) {
 	}
 	var out bytes.Buffer
 	k := keys{" ", "\x1b[B", "\r"}
-	i, after, ok := ui.LiveScreen(&k, &out, header, rows)
+	i, after, ok := ui.LiveScreen(&k, &out, header, rows, 0, 0)
 	if !ok || i != 2 || after[0].On {
 		t.Fatalf("got %d, %v, %+v", i, ok, after)
 	}
@@ -381,12 +381,12 @@ func TestSettings_SaveAndCancel(t *testing.T) {
 func TestScreen_AllRow(t *testing.T) {
 	rows := []ui.Row{{Text: "All", Toggle: true, All: true}, {Text: "a", Toggle: true}, {Text: "b", Toggle: true}, {}, {Text: "Go"}}
 	k := keys{" ", "\x1b[B", " ", "\x1b[B", "\x1b[B", "\r"} // tick All, clear a, go to Go
-	_, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows)
+	_, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows, 0, 0)
 	if after[0].On || after[1].On || !after[2].On {
 		t.Errorf("after clearing a: %+v", after[:3])
 	}
 	k = keys{" ", "\x1b[B", "\x1b[B", "\x1b[B", "\r"}
-	if i, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows); i != 4 || !after[0].On || !after[1].On || !after[2].On {
+	if i, after, _ := ui.Screen(&k, &bytes.Buffer{}, nil, rows, 0, 0); i != 4 || !after[0].On || !after[1].On || !after[2].On {
 		t.Errorf("All should tick every box: %d %+v", i, after[:3])
 	}
 }

@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
+	"github.com/johnforeland/proton-filter-cli/internal/lock"
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
@@ -40,6 +42,7 @@ var (
 	setSecret                   = ghSecretSet
 	verify                      = waitForCAPTCHA
 	store     credentials.Store = credentials.Keyring{}
+	lockDir                     = appDir
 )
 
 func main() {
@@ -58,6 +61,16 @@ func run(envPath string) error {
 	if err != nil {
 		return err
 	}
+
+	dir, err := lockDir()
+	if err != nil {
+		return err
+	}
+	release, err := lock.Profile(dir, profile)
+	if err != nil {
+		return fmt.Errorf("locking the session: %w", err)
+	}
+	defer release()
 
 	saved, err := store.Load(profile)
 	if err != nil {
@@ -80,6 +93,12 @@ func run(envPath string) error {
 	}
 	fmt.Fprintf(os.Stderr, "test-session: set %s and %s for CI\n", secretUID, secretAccess)
 	return nil
+}
+
+// appDir is where the CLI keeps its locks: its app folder.
+func appDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	return filepath.Join(dir, "proton-filter"), err
 }
 
 // session refreshes the saved session, or logs in when there is none or it

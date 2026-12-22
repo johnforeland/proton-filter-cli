@@ -15,6 +15,16 @@ func Hidden(r rune) bool {
 	return unicode.IsControl(r) || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
 }
 
+// Clean drops every hidden rune, for a message from a server.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if Hidden(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // Visible shows every hidden rune of one line as an escape, such as \x1b or
 // \u202e. Tabs stay as they are.
 func Visible(line string) string {

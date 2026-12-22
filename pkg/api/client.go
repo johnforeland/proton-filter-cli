@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
@@ -27,6 +28,7 @@ type Client struct {
 	accessToken string
 	http        *http.Client
 	onRefresh   TokenRefreshFunc
+	sleep       func(time.Duration) // how a rate limit is waited out
 }
 
 // New creates a new API Client.
@@ -42,12 +44,13 @@ func New(baseURL, uid, accessToken string, onRefresh TokenRefreshFunc) *Client {
 		accessToken: accessToken,
 		http:        &http.Client{Timeout: 30 * time.Second},
 		onRefresh:   onRefresh,
+		sleep:       time.Sleep,
 	}
 }
 
 // do executes an authenticated request, retrying once on 401 after a token refresh.
 func (c *Client) do(method, path string, body interface{}) (*http.Response, error) {
-	resp, err := c.doOnce(method, path, body)
+	resp, err := c.send(method, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -59,10 +62,38 @@ func (c *Client) do(method, path string, body interface{}) (*http.Response, erro
 			return nil, fmt.Errorf("token refresh: %w", refreshErr)
 		}
 		c.accessToken = newToken
-		return c.doOnce(method, path, body)
+		return c.send(method, path, body)
 	}
 
 	return resp, nil
+}
+
+// Rate limits: how often a refused request is sent again, the wait when
+// Proton names none, and the longest wait worth sitting through.
+const (
+	maxRetries  = 3
+	defaultWait = 2 * time.Second
+	maxWait     = time.Minute
+)
+
+// send is doOnce, waiting and sending again while Proton answers 429: it has
+// not acted on such a request, so a write is safe to repeat.
+func (c *Client) send(method, path string, body interface{}) (*http.Response, error) {
+	for retry := 0; ; retry++ {
+		resp, err := c.doOnce(method, path, body)
+		if err != nil || resp.StatusCode != http.StatusTooManyRequests || retry == maxRetries {
+			return resp, err
+		}
+		wait := defaultWait
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+			wait = time.Duration(min(s, 3600)) * time.Second
+		}
+		if wait > maxWait {
+			return resp, nil
+		}
+		resp.Body.Close()
+		c.sleep(wait)
+	}
 }
 
 func (c *Client) doOnce(method, path string, body interface{}) (*http.Response, error) {
@@ -92,14 +123,20 @@ type apiError struct {
 	Error string `json:"Error"`
 }
 
+// maxResponse caps a response's size; the filter list holds every script.
+const maxResponse = 16 << 20
+
 // readResponse decodes the HTTP response body into out (may be nil to discard).
 // Returns an error for non-2xx status codes or non-1000 API codes.
 func readResponse(resp *http.Response, out interface{}) error {
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // cap at 1 MiB
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return fmt.Errorf("read response body: %w", err)
+	}
+	if len(data) > maxResponse {
+		return fmt.Errorf("response too large (over %d MiB)", maxResponse>>20)
 	}
 
 	var base apiError
@@ -107,14 +144,14 @@ func readResponse(resp *http.Response, out interface{}) error {
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if base.Error != "" {
-			return fmt.Errorf("API error (code %d): %s", base.Code, base.Error)
+			return fmt.Errorf("API error (code %d): %s", base.Code, cleanText(base.Error, false))
 		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
 	// Proton uses Code 1000 for success; 0 means the field was absent (also fine).
 	if base.Code != 0 && base.Code != 1000 {
-		return fmt.Errorf("API error (code %d): %s", base.Code, base.Error)
+		return fmt.Errorf("API error (code %d): %s", base.Code, cleanText(base.Error, false))
 	}
 
 	if out != nil {

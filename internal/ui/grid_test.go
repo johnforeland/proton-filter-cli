@@ -30,7 +30,7 @@ func TestGrid_Keys(t *testing.T) {
 	// the next, ticking one box clears the other in its row, and down skips
 	// cells that can't be chosen.
 	k := keys{" ", "\x1b[C", " ", "\x1b[B", " ", "\x1b[B", "\r"}
-	ev, after, ok := Grid(&k, &bytes.Buffer{}, Styler{}, []string{"title"}, []string{"Name", "A", "B", "C"}, rows, actions, GridPos{}, 100)
+	ev, after, ok := Grid(&k, &bytes.Buffer{}, Styler{}, []string{"title"}, []string{"Name", "A", "B", "C"}, rows, actions, GridPos{}, 100, 0)
 	if !ok || ev.Action != 0 {
 		t.Fatalf("event = %+v, ok = %v; want action 0", ev, ok)
 	}
@@ -46,12 +46,12 @@ func TestGrid_Keys(t *testing.T) {
 
 	// Enter on a button reports its place; the cursor comes back there.
 	k = keys{"\x1b[C", "\x1b[C", "\r"}
-	ev, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, GridPos{}, 100)
+	ev, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, GridPos{}, 100, 0)
 	if !ok || ev.Action != -1 || ev.Pos != (GridPos{R: 0, C: 3}) {
 		t.Errorf("button: %+v, %v", ev, ok)
 	}
 	k = keys{"\r"}
-	ev, _, _ = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, ev.Pos, 100)
+	ev, _, _ = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"Name", "A", "B", "C"}, rows, actions, ev.Pos, 100, 0)
 	if ev.Pos != (GridPos{R: 0, C: 3}) {
 		t.Errorf("start at %+v, want the button's place", ev.Pos)
 	}
@@ -59,12 +59,12 @@ func TestGrid_Keys(t *testing.T) {
 	// Disabled boxes are skipped; up wraps to the last action; esc stops.
 	dis := [][]Cell{{{Text: "x"}, {Kind: CellCheck, Disabled: true}, {Kind: CellCheck}}}
 	k = keys{"\x1b[A", "\r"}
-	ev, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"N", "A", "B"}, dis, actions, GridPos{}, 100)
+	ev, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"N", "A", "B"}, dis, actions, GridPos{}, 100, 0)
 	if !ok || ev.Action != 1 {
 		t.Errorf("up from the top: %+v", ev)
 	}
 	k = keys{"\x1b"}
-	if _, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"N", "A", "B"}, dis, actions, GridPos{}, 100); ok {
+	if _, _, ok = Grid(&k, &bytes.Buffer{}, Styler{}, nil, []string{"N", "A", "B"}, dis, actions, GridPos{}, 100, 0); ok {
 		t.Error("esc chose something")
 	}
 }
@@ -74,7 +74,7 @@ func TestGrid_Narrow(t *testing.T) {
 	rows := [][]Cell{{{Text: long}, {Kind: CellCheck}}}
 	var out bytes.Buffer
 	k := keys{"\x1b"}
-	Grid(&k, &out, Styler{}, nil, []string{"Name", "A"}, rows, nil, GridPos{}, 40)
+	Grid(&k, &out, Styler{}, nil, []string{"Name", "A"}, rows, nil, GridPos{}, 40, 0)
 	if strings.Contains(out.String(), long) || !strings.Contains(out.String(), "…") {
 		t.Errorf("a long name wasn't shortened:\n%s", out.String())
 	}
@@ -84,9 +84,9 @@ func TestGrid_Narrow(t *testing.T) {
 func TestScreens_HaveNoKeyHints(t *testing.T) {
 	var out bytes.Buffer
 	k := keys{"\r"}
-	Screen(&k, &out, []string{"title", ""}, []Row{{Text: "One"}, {Text: "Two"}})
+	Screen(&k, &out, []string{"title", ""}, []Row{{Text: "One"}, {Text: "Two"}}, 0, 0)
 	k = keys{"\x1b"}
-	Grid(&k, &out, Styler{}, []string{"title"}, []string{"Name", "A"}, [][]Cell{{{Text: "x"}, {Kind: CellCheck}}}, nil, GridPos{}, 80)
+	Grid(&k, &out, Styler{}, []string{"title"}, []string{"Name", "A"}, [][]Cell{{{Text: "x"}, {Kind: CellCheck}}}, nil, GridPos{}, 80, 0)
 	for _, hint := range []string{"to move", "to tick", "to choose", "to go back", "↑/↓"} {
 		if strings.Contains(out.String(), hint) {
 			t.Errorf("a key hint (%q) is still shown:\n%s", hint, out.String())
