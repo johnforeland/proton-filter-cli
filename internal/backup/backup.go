@@ -223,22 +223,3 @@ func List(backupDir string, sides ...string) ([]Entry, error) {
 	})
 	return out, nil
 }
-
-// Load reads the filters a backup holds, by name. Write escaped the names
-// that can't be file names; those come back as they were.
-func Load(dir string) (map[string]string, error) {
-	files, err := sieve.LoadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	scripts := make(map[string]string, len(files))
-	for name, script := range files {
-		if orig, err := url.PathUnescape(name); err == nil && orig != name {
-			if _, bad := sieve.FileName(orig); bad != nil {
-				name = orig
-			}
-		}
-		scripts[name] = script
-	}
-	return scripts, nil
-}

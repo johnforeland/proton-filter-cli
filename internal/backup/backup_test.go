@@ -51,7 +51,7 @@ func TestDir_IsUTC(t *testing.T) {
 	}
 }
 
-func TestList_NewestFirstAndLoad(t *testing.T) {
+func TestList_NewestFirst(t *testing.T) {
 	base := t.TempDir()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for i, side := range []string{"proton", "local", "proton"} {
@@ -79,10 +79,6 @@ func TestList_NewestFirstAndLoad(t *testing.T) {
 	}
 	if got[0].Event.Event != "sync" || got[3].Event.Event != "" {
 		t.Errorf("events = %q and %q", got[0].Event.Event, got[3].Event.Event)
-	}
-	scripts, err := Load(got[0].Dir)
-	if err != nil || scripts["a"] != "keep;" || scripts["../odd"] != "stop;" || len(scripts) != 2 {
-		t.Errorf("Load = %q, %v; want a and ../odd back under their own names", scripts, err)
 	}
 }
 

@@ -35,10 +35,26 @@ func CreateFile(dir, name, script string) error {
 	return errors.Join(err, f.Close())
 }
 
-// writeUnlinked writes a file unless it is a symbolic link.
+// writeUnlinked writes a file unless it is a symbolic link. It writes beside
+// the file and renames over it, so the file is never left half written. A file
+// that exists keeps its permissions.
 func writeUnlinked(path string, data []byte) error {
-	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+	fi, statErr := os.Lstat(path)
+	if statErr == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a link, so it wasn't written", path)
 	}
-	return os.WriteFile(path, data, 0o644)
+	tmp := filepath.Join(filepath.Dir(path), fmt.Sprintf(".%s.%d.tmp", filepath.Base(path), os.Getpid()))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp) // gone already once renamed
+	_, err = f.Write(data)
+	if err == nil && statErr == nil {
+		err = f.Chmod(fi.Mode().Perm())
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

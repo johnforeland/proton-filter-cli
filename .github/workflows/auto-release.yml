@@ -34,30 +34,30 @@ jobs:
           VERSION="${LATEST_TAG#v}"
           IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
 
-          # Only the subject decides: a squash merge's body lists every
-          # commit of the branch, whatever their prefixes.
-          COMMIT_MSG=$(git log -1 --format="%s")
-          echo "Commit message:"
-          echo "$COMMIT_MSG"
+          # Every commit since the last release counts: a queued release is
+          # cancelled when a newer one arrives. Only the subjects decide: a
+          # squash merge's body lists every commit of the branch, whatever
+          # their prefixes.
+          if [ "$LATEST_TAG" = "v0.0.0" ]; then RANGE=HEAD; else RANGE="$LATEST_TAG..HEAD"; fi
+          SUBJECTS=$(git log --format="%s" "$RANGE")
+          echo "Commits:"
+          echo "$SUBJECTS"
 
-          # Determine bump type from:
+          # Determine bump type, the largest any commit asks for, from:
           #   1. Commit message or PR title prefix (e.g. "breaking: ..." or "[breaking] ...")
           #   2. Merge commit branch name (e.g. "from user/breaking/...")
           #   3. Any other branch name in the merge commit
-          if echo "$COMMIT_MSG" | grep -qiE '^(breaking:|\[breaking\])|from [^ ]*/breaking/'; then
+          if grep -qiE '^(breaking:|\[breaking\])|from [^ ]*/breaking/' <<< "$SUBJECTS"; then
             BUMP="major"
             MAJOR=$((MAJOR + 1))
             MINOR=0
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^(feature:|\[feature\])|from [^ ]*/feature/'; then
+          elif grep -qiE '^(feature:|\[feature\])|from [^ ]*/feature/' <<< "$SUBJECTS"; then
             BUMP="minor"
             MINOR=$((MINOR + 1))
             PATCH=0
-          elif echo "$COMMIT_MSG" | grep -qiE '^(bug:|\[bug\])|from [^ ]*/bug/'; then
-            BUMP="patch"
-            PATCH=$((PATCH + 1))
           else
-            # Direct push to main, dependabot, or unrecognised prefix → patch
+            # A bug, a direct push, dependabot or an unrecognised prefix
             BUMP="patch"
             PATCH=$((PATCH + 1))
           fi
@@ -70,6 +70,7 @@ jobs:
           echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
 
       - name: Create and push tag
+        id: tag
         env:
           NEW_TAG: ${{ steps.bump.outputs.new_tag }}
         run: |
@@ -112,3 +113,20 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*_checksums.txt
+
+      # A tag with no published release would be skipped over by the next run,
+      # so take it back. A release that was published keeps its tag.
+      - name: Remove the tag of a failed release
+        if: failure() && steps.tag.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_TAG: ${{ steps.bump.outputs.new_tag }}
+        run: |
+          if draft=$(gh release view "$NEW_TAG" --json isDraft --jq .isDraft 2>view.err); then
+            [ "$draft" = true ] || exit 0
+            gh release delete "$NEW_TAG" --yes
+          elif ! grep -q "release not found" view.err; then
+            cat view.err >&2
+            exit 1
+          fi
+          git push origin ":refs/tags/$NEW_TAG"
