@@ -120,7 +120,8 @@ func init() {
 				"(Proton Mail on a phone: Settings, then Sign in on another device). The code\n" +
 				"lasts 9 minutes. With --password, asks for username, password and, if the\n" +
 				"account uses one, a two-factor code instead.\n\n" +
-				"The session is saved to the profile, in the system keyring.",
+				"The session is saved to the profile, in the system keyring; one already\n" +
+				"there is ended.",
 			env: []envVar{
 				{"PROTON_USERNAME, PROTON_PASSWORD", "With --password: skip the username and password prompts"},
 			},

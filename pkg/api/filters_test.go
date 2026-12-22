@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testServer spins up a mock HTTP server and returns a Client pointing at it.
@@ -470,5 +472,47 @@ func TestCleanText_DirectionOverrides(t *testing.T) {
 	}
 	if got := cleanText("a\u202eb", true); got != "a\u202eb" {
 		t.Errorf("script = %q; it must stay as Proton has it", got)
+	}
+}
+
+func TestClient_WaitsWhenRateLimited(t *testing.T) {
+	for name, tt := range map[string]struct {
+		refusals int
+		after    string
+		waits    []time.Duration
+		ok       bool
+	}{
+		"once":            {refusals: 1, after: "3", waits: []time.Duration{3 * time.Second}, ok: true},
+		"no header":       {refusals: 1, waits: []time.Duration{2 * time.Second}, ok: true},
+		"keeps refusing":  {refusals: 9, after: "1", waits: []time.Duration{time.Second, time.Second, time.Second}},
+		"too long a wait": {refusals: 9, after: "3600"},
+	} {
+		n := 0
+		client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if n++; n <= tt.refusals {
+				if tt.after != "" {
+					w.Header().Set("Retry-After", tt.after)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write([]byte(`{"Code":1000}`))
+		}))
+		var waits []time.Duration
+		client.sleep = func(d time.Duration) { waits = append(waits, d) }
+		err := client.DeleteFilter("1")
+		if (err == nil) != tt.ok || !slices.Equal(waits, tt.waits) {
+			t.Errorf("%s: err = %v, waited %v", name, err, waits)
+		}
+	}
+}
+
+func TestReadResponse_CleansTheMessage(t *testing.T) {
+	client, _ := testServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"Code":1,"Error":"no\u001b[2Jpe"}`))
+	}))
+	if err := client.DeleteFilter("1"); err == nil || strings.ContainsRune(err.Error(), 0x1b) {
+		t.Errorf("err = %q", err)
 	}
 }

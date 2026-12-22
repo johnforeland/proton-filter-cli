@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/johnforeland/proton-filter-cli/internal/lock"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
@@ -72,15 +73,8 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 		return nil, false
 	}
 
-	uid, current := stored.UID, stored.RefreshToken
-	refresh := func() (string, error) {
-		access, rotated, err := rotate(store, common.profile, uid, current)
-		if err != nil {
-			return "", err
-		}
-		current = rotated
-		return access, nil
-	}
+	uid := stored.UID
+	refresh := func() (string, error) { return rotate(store, common.profile, uid) }
 
 	spin("Signing in…")
 	access, err := refresh()
@@ -94,16 +88,42 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 }
 
 // rotate spends the profile's refresh token for an access token, and saves
-// the new refresh token before anything else is done with it.
-func rotate(store credentials.Store, profile, uid, token string) (access, rotated string, err error) {
-	access, rotated, err = auth.RefreshTokens(d.apiBase, uid, token)
+// the new refresh token before anything else is done with it. The token is
+// read again under the profile's lock: another run may have rotated it. uid
+// is the session the caller has been working with.
+func rotate(store credentials.Store, profile, uid string) (access string, err error) {
+	release, err := lockProfile(profile)
 	if err != nil {
-		return "", "", err
+		return "", err
+	}
+	defer release()
+	stored, err := store.Load(profile)
+	if err != nil {
+		return "", err
+	}
+	if stored == nil || stored.UID != uid {
+		return "", fmt.Errorf("the session of profile %q was replaced or ended by another command", profile)
+	}
+	access, rotated, err := auth.RefreshTokens(d.apiBase, uid, stored.RefreshToken)
+	if err != nil {
+		return "", err
 	}
 	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: rotated}); err != nil {
-		return "", "", fmt.Errorf("saving the rotated session failed, so it is lost; run 'login --profile %s' again: %w", profile, err)
+		return "", fmt.Errorf("saving the rotated session failed, so it is lost; run 'login --profile %s' again: %w", profile, err)
 	}
-	return access, rotated, nil
+	return access, nil
+}
+
+// lockProfile keeps other runs away from the profile's session.
+func lockProfile(profile string) (release func(), err error) {
+	app, err := d.appDir()
+	if err == nil {
+		release, err = lock.Profile(app, profile)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("locking the session: %w", err)
+	}
+	return release, nil
 }
 
 // errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,
