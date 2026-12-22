@@ -466,6 +466,24 @@ func TestCheck_Command(t *testing.T) {
 	}
 }
 
+// Proton's generated spam guard is checked in full, so there is nothing to note.
+func TestCheck_SpamGuard(t *testing.T) {
+	setup(t, &fakeAPI{})
+	dir := dirWith(t, map[string]string{"guard": `require ["include", "environment", "variables", "relational", "comparator-i;ascii-numeric", "spamtest"];
+if allof (environment :matches "vnd.proton.spam-threshold" "*", spamtest :value "ge" :comparator "i;ascii-numeric" "${1}") {
+    return;
+}
+`})
+	out := stdout(t, func() {
+		if exit := runCheck([]string{"--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d, want 0", exit)
+		}
+	})
+	if out != "1 filter OK\n" {
+		t.Errorf("output = %q", out)
+	}
+}
+
 // sync checks offline before it logs in, so a bad script spends no token.
 func TestSync_ChecksBeforeLoggingIn(t *testing.T) {
 	f := &fakeAPI{validRefresh: "token"}

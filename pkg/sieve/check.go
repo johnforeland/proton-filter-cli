@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	gosieve "github.com/foxcpp/go-sieve"
+	"github.com/foxcpp/go-sieve/interp"
 	"github.com/foxcpp/go-sieve/lexer"
 	"github.com/foxcpp/go-sieve/parser"
 )
@@ -26,8 +27,8 @@ var ProtonExtensions = []string{
 	"include",
 }
 
-// notInGoSieve are Proton extensions go-sieve can't load. A script that
-// requires one is checked for syntax and extensions only.
+// notInGoSieve are Proton extensions go-sieve can't load. Check handles their
+// commands and tests itself (see adapt).
 var notInGoSieve = []string{"spamtest", "include"}
 
 // Problem is one error in a script, at a 1-based line and column when known.
@@ -47,16 +48,15 @@ func (p Problem) String() string {
 // Result is the outcome of checking one script.
 type Result struct {
 	Problems []Problem
-	// Partial is set when the script requires an extension go-sieve can't
-	// load (spamtest, include), so only syntax and extensions were checked.
+	// Deprecated: Partial is always empty, as every script is checked in full.
 	Partial []string
 }
 
 // Check validates one script offline, with no network: it parses it,
-// accepts only Proton's extensions, and loads it in go-sieve's interpreter
-// unless it needs an extension go-sieve doesn't have. file labels the
-// problems. go-sieve accepts some invalid scripts, so Proton's own check is
-// still the final word.
+// accepts only Proton's extensions, and loads it in go-sieve's interpreter.
+// What go-sieve doesn't know of include and spamtest is checked here. file
+// labels the problems. go-sieve accepts some invalid scripts, so Proton's own
+// check is still the final word.
 func Check(file, script string) Result {
 	opts := gosieve.DefaultOptions()
 	opts.Lexer.Filename = file
@@ -71,24 +71,23 @@ func Check(file, script string) Result {
 	}
 
 	var result Result
+	required := map[string]bool{}
 	for _, req := range requires(cmds) {
-		switch {
-		case !slices.Contains(ProtonExtensions, req.name):
+		required[req.name] = true
+		if !slices.Contains(ProtonExtensions, req.name) {
 			result.Problems = append(result.Problems, Problem{File: file, Line: req.line, Col: req.col,
 				Message: fmt.Sprintf("extension %q is not supported by Proton Mail", req.name)})
-		case slices.Contains(notInGoSieve, req.name) && !slices.Contains(result.Partial, req.name):
-			result.Partial = append(result.Partial, req.name)
 		}
 	}
 	if len(result.Problems) > 0 {
-		result.Partial = nil
-		return result
-	}
-	if len(result.Partial) > 0 {
 		return result
 	}
 
-	if _, err := gosieve.Load(strings.NewReader(script), opts); err != nil {
+	cmds, err = adapter{required}.commands(cmds)
+	if err == nil {
+		_, err = interp.LoadScript(cmds, &opts.Interp)
+	}
+	if err != nil {
 		result.Problems = append(result.Problems, problem(file, err))
 	}
 	return result
