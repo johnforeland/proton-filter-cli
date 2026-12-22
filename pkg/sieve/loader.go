@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 // LoadDir reads all *.sieve files from dir and returns a map of
@@ -24,6 +26,10 @@ func LoadDir(dir string) (map[string]string, error) {
 		name := entry.Name()
 		if !strings.HasSuffix(name, ".sieve") {
 			continue
+		}
+		// Names are printed in many places, so they are checked here.
+		if strings.ContainsFunc(name, safetext.Hidden) {
+			return nil, fmt.Errorf("filter file name %q has hidden characters; rename it", name)
 		}
 		path := filepath.Join(dir, name)
 		content, err := os.ReadFile(path)

@@ -53,6 +53,7 @@ var menu = []menuItem{
 	{},
 	{group: "general"},
 	{label: "login", args: []string{"login"}},
+	{label: "logout", args: []string{"logout"}},
 	{label: "settings", args: []string{"settings"}},
 	{label: "init", args: []string{"init"}},
 	{label: "update", args: []string{"update"}},
@@ -125,6 +126,14 @@ func init() {
 			},
 			examples: []string{"login", "login --profile test", "login --password"},
 			run:      runLogin,
+		},
+		{
+			name:  "logout",
+			short: "Sign out and delete the saved session",
+			long: "Ends the profile's session on Proton, then deletes it from the system keyring.\n" +
+				"If Proton can't be reached, the session is kept.",
+			examples: []string{"logout", "logout --profile test"},
+			run:      runLogout,
 		},
 		{
 			name:  "lint",

@@ -2,7 +2,7 @@
 
 Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton Mail. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, branches and releases.
 
-**Agents use only a Proton test account, never a personal one.** Run every `proton-filter` and `proton-filter-dev` command with `--profile test`, `lint` included. Never run one with no `--profile` or with another profile, and never reach Proton another way (a credentials file, `PROTON_ACCESS_TOKEN`, raw API requests) except for the test account. Don't run `login` unless asked. The one exception is the demo build (`demo/setup.sh`, tag `demo`): it reaches only a mock Proton on `127.0.0.1`, with a fake session and a throwaway `$HOME`, so it needs no `--profile test` and may run any command, `sync` without `--dry-run` included.
+**Agents use only a Proton test account, never a personal one.** Run every `proton-filter` and `proton-filter-dev` command with `--profile test`, `lint` included. Never run one with no `--profile` or with another profile, and never reach Proton another way (a credentials file, `PROTON_ACCESS_TOKEN`, raw API requests) except for the test account. Don't run `login` or `logout` unless asked (`logout` ends the test session). The one exception is the demo build (`demo/setup.sh`, tag `demo`): it reaches only a mock Proton on `127.0.0.1`, with a fake session and a throwaway `$HOME`, so it needs no `--profile test` and may run any command, `sync` without `--dry-run` included.
 
 ## Commands
 
@@ -18,7 +18,7 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 
 - `cmd/proton-filter`: the entry point only; `internal/cli`: commands, menu, help and flags (`--profile` and `--credentials-file` on every command). Everything it reaches outside itself (terminal, keyring, clock, app folder, API address) is a field of `deps` in `deps.go`; tests replace fields, never package variables
 - `internal/ui`: colours, tables, screens, grid, spinner and prompts, with no Proton knowledge; `internal/config`: profile folders, layout and settings; `internal/backup`: backups and `event.json`; `internal/paths`: `~` and folder helpers; `internal/protonhttp`: request headers shared by `pkg/api` and `pkg/auth`
-- `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA, QR login (session fork), token refresh
+- `pkg/api`: filter endpoints only; `pkg/auth`: SRP login, 2FA, CAPTCHA, QR login (session fork), token refresh, sign-out
 - `demo`: the README GIF. `demo/server` is a mock of the filter and token endpoints (in memory, seeded from `demo/server/seed`, loopback only); `demo/files` are the local filters; `demo/setup.sh` builds the server and a `-tags demo` binary (`internal/cli/demo_on.go` points it at the mock and refuses any other address, `demo_off.go` is the normal build), makes a throwaway `$HOME` and fake session; `demo/sync.tape` and `demo/login.tape` are the recordings. Never part of a release
 - `pkg/credentials`: sessions per profile (keyring service name stays `proton-filter-cli`, so old sessions keep working); `pkg/sieve`: loading and offline lint (go-sieve pinned; `ProtonExtensions`); `pkg/syncer`: plan and apply, in both directions; `pkg/diff`: line diffs
 

@@ -78,3 +78,13 @@ func TestMockApprovesAQRLogin(t *testing.T) {
 		t.Fatalf("shown %q, credentials %+v", shown, creds)
 	}
 }
+
+// And what pkg/auth sends to sign out.
+func TestMockRevokesASession(t *testing.T) {
+	srv := httptest.NewServer((&store{}).handler())
+	defer srv.Close()
+
+	if err := auth.Revoke(srv.URL, "demo-uid", "demo-access-1"); err != nil {
+		t.Fatal(err)
+	}
+}

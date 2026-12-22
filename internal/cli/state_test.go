@@ -149,7 +149,7 @@ func TestRename(t *testing.T) {
 	writeState(t, dir, &sieve.State{Order: []string{"old", "other"}, Disabled: []string{"old"}})
 
 	// Names that are taken, missing or unusable change nothing.
-	for _, args := range [][]string{{"old", "other"}, {"nope", "x"}, {"old", "a/b"}, {"old", "old"}, {"old"}} {
+	for _, args := range [][]string{{"old", "other"}, {"nope", "x"}, {"old", "a/b"}, {"old", "old"}, {"old", "a\u202eb"}, {"old"}} {
 		stdout(t, func() {
 			if exit := runRename(append(args, "--no-confirm", "--filters-dir", dir)); exit != 1 {
 				t.Errorf("%v: exit = %d, want 1", args, exit)

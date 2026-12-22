@@ -17,6 +17,7 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 // Throughout, "+" lines are only in the local file and "-" lines only on
@@ -71,6 +72,8 @@ func countText(local, remote string) string {
 func unifiedDiff(name, local, remote string) []string {
 	out := diff.Unified(name, local, remote)
 	for i, l := range out {
+		l = safetext.Visible(l)
+		out[i] = l
 		switch {
 		case i < 3:
 			out[i] = bold(l)

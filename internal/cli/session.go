@@ -74,12 +74,9 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 
 	uid, current := stored.UID, stored.RefreshToken
 	refresh := func() (string, error) {
-		access, rotated, err := auth.RefreshTokens(d.apiBase, uid, current)
+		access, rotated, err := rotate(store, common.profile, uid, current)
 		if err != nil {
 			return "", err
-		}
-		if err := store.Save(common.profile, &credentials.Credentials{UID: uid, RefreshToken: rotated}); err != nil {
-			return "", fmt.Errorf("saving the rotated session failed, so it is lost; run 'login --profile %s' again: %w", common.profile, err)
 		}
 		current = rotated
 		return access, nil
@@ -94,6 +91,19 @@ func buildClient(common *commonFlags) (*api.Client, bool) {
 		return nil, false
 	}
 	return api.New(d.apiBase, uid, access, refresh), true
+}
+
+// rotate spends the profile's refresh token for an access token, and saves
+// the new refresh token before anything else is done with it.
+func rotate(store credentials.Store, profile, uid, token string) (access, rotated string, err error) {
+	access, rotated, err = auth.RefreshTokens(d.apiBase, uid, token)
+	if err != nil {
+		return "", "", err
+	}
+	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: rotated}); err != nil {
+		return "", "", fmt.Errorf("saving the rotated session failed, so it is lost; run 'login --profile %s' again: %w", profile, err)
+	}
+	return access, rotated, nil
 }
 
 // errAccessTokenExpired is returned when Proton rejects PROTON_ACCESS_TOKEN,

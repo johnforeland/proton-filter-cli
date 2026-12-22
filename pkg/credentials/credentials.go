@@ -43,6 +43,8 @@ type Store interface {
 	Load(profile string) (*Credentials, error)
 	// Save replaces the profile's session.
 	Save(profile string, c *Credentials) error
+	// Delete removes the profile's session. Having none is not an error.
+	Delete(profile string) error
 	// Describe says where a profile's session is kept, for messages.
 	Describe(profile string) string
 }
@@ -93,6 +95,16 @@ func (Keyring) Save(profile string, c *Credentials) error {
 	}
 	if err := keyring.Set(keyringService, profile, string(data)); err != nil {
 		return keyringError("write", err)
+	}
+	return nil
+}
+
+func (Keyring) Delete(profile string) error {
+	if err := CheckProfile(profile); err != nil {
+		return err
+	}
+	if err := keyring.Delete(keyringService, profile); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return keyringError("delete from", err)
 	}
 	return nil
 }
@@ -166,8 +178,7 @@ func (f File) Load(profile string) (*Credentials, error) {
 	return c, nil
 }
 
-// Save writes the file atomically (temp file and rename), keeping the other
-// profiles in it.
+// Save writes the file, keeping the other profiles in it.
 func (f File) Save(profile string, c *Credentials) error {
 	if err := CheckProfile(profile); err != nil {
 		return err
@@ -180,6 +191,27 @@ func (f File) Save(profile string, c *Credentials) error {
 		return err
 	}
 	contents.Profiles[profile] = c
+	return f.write(contents)
+}
+
+// Delete removes the profile from the file, keeping the other profiles.
+func (f File) Delete(profile string) error {
+	if err := CheckProfile(profile); err != nil {
+		return err
+	}
+	contents, err := f.read()
+	if err != nil {
+		return err
+	}
+	if _, ok := contents.Profiles[profile]; !ok {
+		return nil
+	}
+	delete(contents.Profiles, profile)
+	return f.write(contents)
+}
+
+// write replaces the file atomically (temp file and rename).
+func (f File) write(contents *fileContents) error {
 	data, err := json.MarshalIndent(contents, "", "  ")
 	if err != nil {
 		return err

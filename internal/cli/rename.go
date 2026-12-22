@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -139,8 +139,9 @@ func checkRename(b both, dir, old, name string) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsFunc(name, unicode.IsControl) {
-		return fmt.Errorf("a filter name can't hold control characters")
+	// LoadDir refuses such a file name.
+	if strings.ContainsFunc(name, safetext.Hidden) {
+		return fmt.Errorf("a filter name can't hold hidden characters")
 	}
 	if b.inLocal(name) || b.inRemote(name) {
 		return fmt.Errorf("there is already a filter named %q", name)

@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,19 @@ type refreshAPIResponse struct {
 	RefreshToken string `json:"RefreshToken"`
 	TokenType    string `json:"TokenType"`
 }
+
+// codeInvalidRefreshToken is returned for a refresh token that has expired,
+// been revoked or been used before.
+const codeInvalidRefreshToken = 10013
+
+// ErrSessionExpired matches, with errors.Is, a refresh that Proton refused
+// because the session no longer exists.
+var ErrSessionExpired = errors.New("the session has expired")
+
+// sessionExpired keeps Proton's message and matches ErrSessionExpired.
+type sessionExpired struct{ error }
+
+func (sessionExpired) Is(target error) bool { return target == ErrSessionExpired }
 
 // RefreshTokens exchanges a refresh token for a new access + refresh token pair.
 // Proton rotates refresh tokens on every call; callers must store the returned
@@ -69,11 +83,33 @@ func RefreshTokens(apiBase, uid, refreshToken string) (newAccessToken, newRefres
 		return "", "", fmt.Errorf("decode refresh response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK || (result.Code != 0 && result.Code != 1000) {
-		return "", "", responseError("token refresh failed", resp.StatusCode, result.Code, result.Error, nil)
+		err := responseError("token refresh failed", resp.StatusCode, result.Code, result.Error, nil)
+		if result.Code == codeInvalidRefreshToken {
+			err = sessionExpired{err}
+		}
+		return "", "", err
 	}
 	if result.AccessToken == "" {
 		return "", "", fmt.Errorf("token refresh succeeded but no access token was returned")
 	}
 
 	return result.AccessToken, result.RefreshToken, nil
+}
+
+// Revoke ends the session on Proton, so its tokens stop working.
+func Revoke(apiBase, uid, accessToken string) error {
+	var result struct {
+		Code  int    `json:"Code"`
+		Error string `json:"Error"`
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	status, err := call(client, http.MethodDelete, apiBase+"/auth/v4",
+		&session{UID: uid, AccessToken: accessToken}, nil, nil, &result)
+	if err != nil {
+		return fmt.Errorf("revoke the session: %w", err)
+	}
+	if !ok(status, result.Code) {
+		return responseError("revoke the session", status, result.Code, result.Error, nil)
+	}
+	return nil
 }

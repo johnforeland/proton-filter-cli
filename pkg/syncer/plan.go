@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -105,11 +104,7 @@ func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 		if it.Status != "" && sieve.Same(it.Source, it.Dest) {
 			return nil // only its status changes, which filters.json holds
 		}
-		file, err := sieve.FileName(it.Name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dir, file), []byte(strings.TrimRight(it.Source, "\n")+"\n"), 0o644)
+		return sieve.WriteFile(dir, it.Name, it.Source)
 	}
 	run := func(items []Item, do func(Item) error, done *int) {
 		for _, it := range items {

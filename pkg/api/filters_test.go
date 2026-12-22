@@ -463,3 +463,12 @@ func TestApplyFilters_All(t *testing.T) {
 		t.Errorf("err = %v, AllFilters = %d, want 1", err, got.AllFilters)
 	}
 }
+
+func TestCleanText_DirectionOverrides(t *testing.T) {
+	if got := cleanText("a\u202eb", false); got != "ab" {
+		t.Errorf("name = %q", got)
+	}
+	if got := cleanText("a\u202eb", true); got != "a\u202eb" {
+		t.Errorf("script = %q; it must stay as Proton has it", got)
+	}
+}

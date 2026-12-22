@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
+
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 const (
@@ -65,14 +67,15 @@ func (c *Client) ListFilters() ([]Filter, error) {
 }
 
 // cleanText drops control characters, so a name or script from Proton can't
-// move the cursor or rewrite the screen when it is printed. Scripts keep
-// their line breaks and tabs.
+// move the cursor or rewrite the screen when it is printed. Names also lose
+// Unicode direction overrides. Scripts keep their line breaks and tabs, and
+// are otherwise shown through safetext.Visible.
 func cleanText(s string, multiline bool) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case multiline && (r == '\n' || r == '\r' || r == '\t'):
 			return r
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), !multiline && safetext.Hidden(r):
 			return -1
 		}
 		return r
@@ -226,10 +229,11 @@ func (i sieveIssue) String() string {
 	if line == 0 && i.From != nil {
 		line = i.From.Line + 1
 	}
+	message := cleanText(i.Message, false)
 	if line > 0 {
-		return fmt.Sprintf("line %d: %s", line, i.Message)
+		return fmt.Sprintf("line %d: %s", line, message)
 	}
-	return i.Message
+	return message
 }
 
 // ValidateSieve checks the syntax of a sieve script without persisting it.

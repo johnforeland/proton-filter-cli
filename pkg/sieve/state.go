@@ -49,7 +49,7 @@ func (s *State) Save(dir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, StateFile), append(data, '\n'), 0o644)
+	return writeUnlinked(filepath.Join(dir, StateFile), append(data, '\n'))
 }
 
 // IsDisabled reports whether the filter is listed as disabled.
