@@ -226,7 +226,9 @@ func init() {
 				"and orders filters as it says; without it they are left alone. --to local\n" +
 				"writes it.\n\n" +
 				"--no-create, --no-update, --no-delete and --no-order untick a kind of change;\n" +
-				"--no-confirm skips the questions and makes the changes the flags allow.",
+				"--no-confirm skips the questions and makes the changes the flags allow. If\n" +
+				"that would delete every filter on Proton because there are no local ones,\n" +
+				"it also needs --allow-empty.",
 			env:      accessTokenEnv,
 			examples: []string{"sync --from local --to proton", "sync --to local --dry-run --diff", "sync --to proton --dry-run --exit-code", "sync --to proton --no-delete --no-confirm"},
 			run:      runSync,

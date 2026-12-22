@@ -367,15 +367,27 @@ func TestSyncToProton_NoLocalFilesWarnsInsteadOfRefusing(t *testing.T) {
 	}
 }
 
+// With nobody asked, deleting everything on Proton needs --allow-empty.
 func TestSyncToProton_NoLocalFilesNoConfirm(t *testing.T) {
 	f := signedIn(t)
 	fixTime(t)
 	dir := t.TempDir()
-	stdout(t, func() {
-		if exit := runSync([]string{"--to", "proton", "--no-confirm", "--filters-dir", dir}); exit != 0 {
-			t.Errorf("exit = %d", exit)
-		}
-	})
+	sync := func(want int, flags ...string) {
+		stdout(t, func() {
+			args := append([]string{"--to", "proton", "--filters-dir", dir}, flags...)
+			if exit := runSync(args); exit != want {
+				t.Errorf("%v: exit = %d, want %d", flags, exit, want)
+			}
+		})
+	}
+	sync(1, "--no-confirm")
+	sync(0, "--no-confirm", "--no-delete")
+	sync(0, "--dry-run")
+	if m := f.mutations(); len(m) != 0 {
+		t.Fatalf("mutations = %v, want none", m)
+	}
+	noBackups(t)
+	sync(0, "--no-confirm", "--allow-empty")
 	if m := f.mutations(); !slices.Equal(m, []string{"DELETE"}) {
 		t.Errorf("mutations = %v", m)
 	}

@@ -90,6 +90,8 @@ A `filters.json` beside the `.sieve` files holds which filters are disabled and 
 - `sync --to proton` enables, disables and orders filters as it says. Filters not in `order` go last. Without the file, status and order are left alone.
 - `copy` carries a filter's status, not the order.
 
+With no local filters, `sync --to proton` deletes every filter on Proton. It asks first; with `--no-confirm` it also needs `--allow-empty`.
+
 ## Drift
 
 `list --exit-code` and `sync --dry-run --exit-code` exit with 0 when the sides match, 2 when they differ and 1 on an error. `--diff` prints the differences.
