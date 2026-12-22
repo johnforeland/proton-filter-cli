@@ -59,10 +59,6 @@ proton-filter                       # or use the menu
 <account>/backups/   made before every change
 ```
 
-Each folder with a `filters` folder inside is an account. With one, it is used; with several, you are asked, or pass `--account <name>`. `login --account <name>` picks the name yourself. `--filters-dir` and `--backup-dir` use other folders.
-
-Coming from v1: log in again, and copy your `.sieve` files into `<account>/filters/`.
-
 ## Commands
 
 | Command | Description |
