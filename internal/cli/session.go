@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/johnforeland/proton-filter-cli/internal/lock"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/lock"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // Run runs the program with its arguments (without the program name) and

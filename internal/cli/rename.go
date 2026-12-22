@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 func runRename(args []string) int {

@@ -2,17 +2,17 @@ package cli
 
 import (
 	"fmt"
-	"github.com/johnforeland/proton-filter-cli/pkg/diff"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 	"maps"
 	"slices"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 )
 
 // both holds the filters on each side: local files and filters on Proton Mail.

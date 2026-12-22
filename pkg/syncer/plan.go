@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 // Item is one filter a sync would change. Source is the script being

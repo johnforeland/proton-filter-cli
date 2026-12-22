@@ -10,9 +10,9 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // command is one command. The help, the menu and dispatch all come from the

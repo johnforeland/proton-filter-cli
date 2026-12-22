@@ -11,7 +11,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // fakeProton accepts the refresh token "good" and rotates it to "next". Any

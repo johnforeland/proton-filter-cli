@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 func captureHelp(t *testing.T) *bytes.Buffer {

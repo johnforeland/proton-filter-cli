@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/johnforeland/proton-filter-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/johnforeland/proton-filter-cli/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/johnforeland/proton-filter-cli)](https://github.com/johnforeland/proton-filter-cli/releases)
-[![Go Reference](https://pkg.go.dev/badge/github.com/johnforeland/proton-filter-cli.svg)](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli)
+[![Go Reference](https://pkg.go.dev/badge/github.com/johnforeland/proton-filter-cli/v2.svg)](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them in either direction.
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/johnforeland/proton-filter-cli/main
 #### go
 
 ```bash
-go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest
+go install github.com/johnforeland/proton-filter-cli/v2/cmd/proton-filter@latest
 ```
 
 #### Binary
@@ -115,7 +115,7 @@ The install script and `update` verify checksums. Set `PROTON_FILTER_VERIFY=1` w
 
 ## Go library
 
-The same packages are importable: [`pkg/api`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/pkg/api), [`pkg/auth`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/pkg/auth), [`pkg/credentials`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/pkg/credentials), [`pkg/sieve`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/pkg/sieve) and [`pkg/syncer`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/pkg/syncer).
+The same packages are importable: [`pkg/api`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2/pkg/api), [`pkg/auth`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2/pkg/auth), [`pkg/credentials`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2/pkg/credentials), [`pkg/sieve`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2/pkg/sieve) and [`pkg/syncer`](https://pkg.go.dev/github.com/johnforeland/proton-filter-cli/v2/pkg/syncer).
 
 ## Contributing
 

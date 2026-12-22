@@ -1,4 +1,4 @@
-module github.com/johnforeland/proton-filter-cli
+module github.com/johnforeland/proton-filter-cli/v2
 
 go 1.26.3
 

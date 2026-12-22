@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 )
 
 // Settings are kept in one JSON file per profile, next to its filters and

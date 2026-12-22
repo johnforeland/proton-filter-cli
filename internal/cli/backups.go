@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/internal/backup"
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/backup"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // openInFileManager shows a folder in Finder, Explorer or the file manager.

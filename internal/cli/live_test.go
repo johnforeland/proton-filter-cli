@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/syncer"
 )
 
 // ---- session ----

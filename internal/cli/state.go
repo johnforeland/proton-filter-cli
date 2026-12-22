@@ -5,10 +5,10 @@ import (
 	"os"
 	"slices"
 
-	"github.com/johnforeland/proton-filter-cli/internal/backup"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/backup"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/syncer"
 )
 
 // loadState reads the folder's filters.json, nil if there is none. It is read

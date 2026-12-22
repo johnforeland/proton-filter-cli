@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 	"os"
 	"path/filepath"
 	"slices"

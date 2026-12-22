@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/config"
 )
 
 // defaultAppDir is the app's folder; every profile has a folder in it.

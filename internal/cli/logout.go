@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
 )
 
 // ---- logout ----

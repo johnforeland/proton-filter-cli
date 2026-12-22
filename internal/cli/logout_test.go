@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 func TestLogout(t *testing.T) {

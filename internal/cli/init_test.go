@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/config"
 )
 
 // typed makes readLine return the given lines in turn.

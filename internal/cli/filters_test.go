@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // The fake API serves one filter, "old", with the script "keep;".

@@ -25,7 +25,7 @@ for _ in $(seq 100); do
 done
 [ -n "$DEMO_PORT" ] || { echo "demo server did not start" >&2; return 1; }
 (cd "$DEMO_SRC" && go build -tags demo \
-	-ldflags "-X github.com/johnforeland/proton-filter-cli/internal/cli.demoAPI=http://127.0.0.1:$DEMO_PORT" \
+	-ldflags "-X github.com/johnforeland/proton-filter-cli/v2/internal/cli.demoAPI=http://127.0.0.1:$DEMO_PORT" \
 	-o "$DEMO_DIR/bin/proton-filter" ./cmd/proton-filter)
 
 export HOME="$DEMO_DIR/home"

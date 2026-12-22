@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/internal/update"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/update"
 )
 
 // version is set at release time: -X .../internal/cli.version=1.8.0.
@@ -95,7 +95,7 @@ func runUpdate(args []string) int {
 		fmt.Println("Installed with Homebrew: run 'brew upgrade proton-filter'")
 		return 0
 	case "go":
-		fmt.Println("Installed with Go: run 'go install github.com/johnforeland/proton-filter-cli/cmd/proton-filter@latest'")
+		fmt.Println("Installed with Go: run 'go install github.com/johnforeland/proton-filter-cli/v2/cmd/proton-filter@latest'")
 		return 0
 	}
 	if !*noConfirm {

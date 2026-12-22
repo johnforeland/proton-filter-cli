@@ -1,6 +1,6 @@
 BINARY     := proton-filter
 VERSION    := $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
-LDFLAGS    := -X github.com/johnforeland/proton-filter-cli/internal/cli.version=$(VERSION)
+LDFLAGS    := -X github.com/johnforeland/proton-filter-cli/v2/internal/cli.version=$(VERSION)
 FILTERS_DIR ?= ./examples
 
 .PHONY: build install-dev test-session test test-verbose clean login sync sync-dry-run list setup demo

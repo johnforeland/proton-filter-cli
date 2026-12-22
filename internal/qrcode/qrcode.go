@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"log"
 
-	bitset "github.com/johnforeland/proton-filter-cli/internal/qrcode/bitset"
-	reedsolomon "github.com/johnforeland/proton-filter-cli/internal/qrcode/reedsolomon"
+	bitset "github.com/johnforeland/proton-filter-cli/v2/internal/qrcode/bitset"
+	reedsolomon "github.com/johnforeland/proton-filter-cli/v2/internal/qrcode/reedsolomon"
 )
 
 // A QRCode represents a valid encoded QRCode.

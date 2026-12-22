@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/protonhttp"
 )
 
 // DefaultAPIBase is the Proton Mail API base URL.

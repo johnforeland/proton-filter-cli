@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 )
 
 func TestPlanToLocal_AndApply(t *testing.T) {

@@ -7,13 +7,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/qrcode"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/qrcode"
 	"golang.org/x/term"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // ---- login ----

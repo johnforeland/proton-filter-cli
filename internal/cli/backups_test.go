@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 func TestWhen(t *testing.T) {

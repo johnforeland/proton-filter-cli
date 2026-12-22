@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // Another run of the program may have rotated the token since it was read.

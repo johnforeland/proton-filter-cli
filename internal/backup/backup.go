@@ -30,8 +30,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/diff"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 // Change is one filter a command changed on the backed-up side.

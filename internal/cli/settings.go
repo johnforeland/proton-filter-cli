@@ -6,11 +6,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/config"
 )
 
 func runSettings(args []string) int {

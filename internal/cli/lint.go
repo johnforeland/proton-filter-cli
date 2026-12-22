@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
 )
 
 // ---- check ----

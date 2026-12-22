@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/protonhttp"
 )
 
 // refreshRequest is the body for POST /auth/v4/refresh.

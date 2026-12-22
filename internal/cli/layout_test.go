@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/config"
 )
 
 // useLayout saves a config with the given layout under a fresh root.

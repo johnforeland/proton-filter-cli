@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/protonhttp"
 )
 
 // Signing in with a QR code ("Sign in on another device" in the Proton apps).

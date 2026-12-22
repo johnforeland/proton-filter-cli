@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // readPath asks for a folder, listing matching folders as you type. Outside

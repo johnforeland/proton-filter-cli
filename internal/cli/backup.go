@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/config"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 
-	"github.com/johnforeland/proton-filter-cli/internal/backup"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/backup"
 )
 
 type event = backup.Event

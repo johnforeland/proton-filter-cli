@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/syncer"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
