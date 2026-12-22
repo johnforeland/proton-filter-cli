@@ -12,7 +12,7 @@ make test         # offline tests
 make install-dev  # install this checkout as `proton-filter-dev`, next to a released `proton-filter`
 ```
 
-Before opening a pull request, run `go vet ./...` and `gofmt -l .` (it should print nothing).
+Before opening a pull request, run `go vet ./...` and `gofmt -l .` (it should print nothing). CI also runs [staticcheck](https://staticcheck.dev).
 
 ## Tests
 

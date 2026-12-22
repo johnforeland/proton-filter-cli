@@ -38,6 +38,7 @@ func WaitForKey() {
 func WaitForCAPTCHA(prefix, url string) error {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
+		//lint:ignore ST1005 the message starts with a name
 		return fmt.Errorf("Proton asks for a CAPTCHA and there is no terminal to ask in: %w", err)
 	}
 	defer tty.Close()

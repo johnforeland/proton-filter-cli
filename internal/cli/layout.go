@@ -18,22 +18,6 @@ func defaultAppDir() (string, error) {
 	return filepath.Join(dir, "proton-filter"), nil
 }
 
-func configFile() (string, error) {
-	app, err := d.appDir()
-	if err != nil {
-		return "", err
-	}
-	return config.File(app), nil
-}
-
-func defaultConfig() (config.Config, error) {
-	app, err := d.appDir()
-	if err != nil {
-		return config.Config{}, err
-	}
-	return config.Default(app), nil
-}
-
 func loadConfig() (config.Config, bool, error) {
 	app, err := d.appDir()
 	if err != nil {
@@ -72,15 +56,6 @@ func withHint(err error) error {
 		return fmt.Errorf("this is a single-profile setup, so only the profile \"default\" exists (not %q); run '%s init' to change that", single.Profile, prog())
 	}
 	return err
-}
-
-// knownProfiles lists the profiles under the saved layout.
-func knownProfiles() []string {
-	c, _, err := loadConfig()
-	if err != nil {
-		return []string{"default"}
-	}
-	return c.Profiles()
 }
 
 func settingsFile(profile string) (string, error) {

@@ -47,6 +47,20 @@ jobs:
           go vet -tags live ./...
           go vet -tags demo ./...
 
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::Run gofmt -w on: $unformatted"
+            exit 1
+          fi
+
+      # internal/qrcode is a copy of someone else's encoder, left as it came.
+      - name: Run staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          staticcheck $(go list ./... | grep -v internal/qrcode)
+
       - name: Run govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
