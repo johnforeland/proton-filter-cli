@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	bitset "github.com/johnforeland/proton-filter-cli/internal/qrcode/bitset"
+	bitset "github.com/johnforeland/proton-filter-cli/v2/internal/qrcode/bitset"
 )
 
 // gfPoly is a polynomial over GF(2^8).

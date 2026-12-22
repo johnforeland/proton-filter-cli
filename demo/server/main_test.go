@@ -4,8 +4,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
 )
 
 // The mock has to keep answering what pkg/api sends, or the demo breaks.
@@ -76,6 +76,9 @@ func TestMockApprovesAQRLogin(t *testing.T) {
 	}
 	if shown == "" || creds.UID != "demo-uid" || creds.RefreshToken == "" {
 		t.Fatalf("shown %q, credentials %+v", shown, creds)
+	}
+	if name, err := auth.Username(srv.URL, creds.UID, creds.AccessToken); err != nil || name != "demo" {
+		t.Fatalf("user name = %q, %v", name, err)
 	}
 }
 

@@ -2,17 +2,17 @@ package cli
 
 import (
 	"fmt"
-	"github.com/johnforeland/proton-filter-cli/pkg/diff"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 	"maps"
 	"slices"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 )
 
 // both holds the filters on each side: local files and filters on Proton Mail.
@@ -77,13 +77,13 @@ func showDiff(b both, name string) {
 
 func runList(args []string) int {
 	fs, common := newFlagSet("list")
-	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the account's filters folder)")
 	showDiffs := fs.Bool("diff", false, "Also print the differences, git style")
 	exitCode := fs.Bool("exit-code", false, "Exit with 2 if the two sides differ, and print the table")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := filtersFolder(common, *filtersDir)
 	if !ok {
 		return 1
 	}

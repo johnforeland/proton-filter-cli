@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
 )
 
 // LoadDir reads all *.sieve files from dir and returns a map of

@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +14,7 @@ import (
 // noBackups fails the test if any backup was written.
 func noBackups(t *testing.T) {
 	t.Helper()
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
 		t.Error("a backup was made")
 	}
@@ -25,7 +25,7 @@ func TestCopy_PartialFailureSaysWhatWorked(t *testing.T) {
 	f.failWrite = "POST"
 	dir := dirWith(t, map[string]string{"new": "stop;", "old": "stop;"})
 	out := stdout(t, func() {
-		if exit := runCopy([]string{"--from", "local", "--to", "proton", "--all", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+		if exit := runCopy([]string{"--to", "proton", "--all", "--no-confirm", "--filters-dir", dir}); exit != 1 {
 			t.Errorf("exit = %d, want 1", exit)
 		}
 	})
@@ -68,7 +68,7 @@ func TestCopy_RejectedScriptLeavesNoBackup(t *testing.T) {
 			f.reject = tt.reject
 			dir := dirWith(t, map[string]string{"new": tt.script})
 			stdout(t, func() {
-				if exit := runCopy([]string{"--from", "local", "--to", "proton", "new", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+				if exit := runCopy([]string{"--to", "proton", "new", "--no-confirm", "--filters-dir", dir}); exit != 1 {
 					t.Errorf("exit = %d, want 1", exit)
 				}
 			})
@@ -92,7 +92,7 @@ func TestChangedOnProtonStopsBeforeChanging(t *testing.T) {
 		},
 		"copy": func(t *testing.T, dir string) int {
 			screenAnswers(t, screenStep{choose: "Start copy now"})
-			return runCopy([]string{"--from", "local", "--to", "proton", "new", "--filters-dir", dir})
+			return runCopy([]string{"--to", "proton", "new", "--filters-dir", dir})
 		},
 		"delete": func(t *testing.T, dir string) int {
 			screenAnswers(t, screenStep{choose: "Delete now"})

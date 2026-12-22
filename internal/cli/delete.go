@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 type deletePlan struct{ local, proton []string }
@@ -75,7 +75,8 @@ func runDelete(args []string) int {
 	common.allowArgs = true
 	from := fs.String("from", "", "Delete from `side`: local, proton or both")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
-	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the account's filters folder)")
+	backupRoot := fs.String("backup-dir", "", "Keep backups in `dir` (default: the account's backups folder)")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask before deleting")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -94,7 +95,7 @@ func runDelete(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	set, dir, ok := loadContext(common, *filtersDir)
+	root, dir, ok := loadContext(common, *filtersDir, *backupRoot)
 	if !ok {
 		return 1
 	}
@@ -124,7 +125,7 @@ func runDelete(args []string) int {
 	}
 
 	blocks := plan.blocks("Delete")
-	dirs := backups(set, plan.sides())
+	dirs := backups(root, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Delete") + dim("  (dry run, nothing changed)"))
 		fmt.Println()
@@ -143,7 +144,7 @@ func runDelete(args []string) int {
 			return 1
 		}
 	}
-	if !writeBackups(set, dirs, b, deleteEvents(b, plan, common.account(), dir)) {
+	if !writeBackups(dirs, b, deleteEvents(b, plan, common.account, dir)) {
 		return 1
 	}
 

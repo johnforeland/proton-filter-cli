@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
 )
 
 const (

@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/johnforeland/proton-filter-cli/internal/cli"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/cli"
 )
 
 func main() {

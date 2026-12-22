@@ -7,8 +7,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 // Action describes what the syncer will do for a given filter.

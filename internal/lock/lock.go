@@ -7,13 +7,20 @@ import (
 	"path/filepath"
 )
 
-// Profile takes the profile's lock, kept in dir, waiting while another
+// Dir is where the locks are kept: the user's cache folder, so every folder
+// the program is started in shares them. They are empty files.
+func Dir() (string, error) {
+	dir, err := os.UserCacheDir()
+	return filepath.Join(dir, "proton-filter"), err
+}
+
+// Account takes the account's lock, kept in dir, waiting while another
 // process holds it. Call release when the session has been saved.
-func Profile(dir, profile string) (release func(), err error) {
+func Account(dir, account string) (release func(), err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, profile+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, account+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

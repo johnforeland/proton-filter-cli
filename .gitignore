@@ -1,3 +1,6 @@
+# Backups made by the make targets
+/test/
+
 # Compiled binary
 /proton-filter
 /proton-filter-cli

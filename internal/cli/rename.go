@@ -6,17 +6,17 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 func runRename(args []string) int {
 	fs, common := newFlagSet("rename")
 	common.allowArgs = true
 	dryRun := fs.Bool("dry-run", false, "Show the change without making it")
-	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the account's filters folder)")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask before renaming")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -33,7 +33,7 @@ func runRename(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := filtersFolder(common, *filtersDir)
 	if !ok {
 		return 1
 	}

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 )
 
 // allFilters is the first row of the picker: it ticks every enabled filter.
@@ -22,7 +22,7 @@ func runCmd(args []string) int {
 	common.allowArgs = true
 	all := fs.Bool("all", false, "Run every enabled filter on Proton")
 	dryRun := fs.Bool("dry-run", false, "Show what would run without running it")
-	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the account's filters folder)")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask before running")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
@@ -39,7 +39,7 @@ func runCmd(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := filtersFolder(common, *filtersDir)
 	if !ok {
 		return 1
 	}

@@ -30,8 +30,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/diff"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 )
 
 // Change is one filter a command changed on the backed-up side.
@@ -46,7 +46,7 @@ type Change struct {
 type Event struct {
 	Event      string   `json:"event"` // sync, copy, delete or restore
 	Time       string   `json:"time"`  // UTC, RFC 3339
-	Profile    string   `json:"profile"`
+	Account    string   `json:"account"`
 	Side       string   `json:"side"`           // the side that changes: local or proton
 	From       string   `json:"from,omitempty"` // sync and copy: where filters come from
 	To         string   `json:"to,omitempty"`

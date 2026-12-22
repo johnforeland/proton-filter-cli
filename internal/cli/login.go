@@ -7,13 +7,15 @@ import (
 	"os"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/qrcode"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/account"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/qrcode"
 	"golang.org/x/term"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // ---- login ----
@@ -116,7 +118,16 @@ func showQR(code string) error {
 // is left on Proton that nothing here remembers.
 func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 	store := common.store()
-	old, err := replaceSession(store, common.profile, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken})
+	name, cwd, err := loginAccount(common, creds)
+	if err == nil {
+		err = account.Create(cwd, name)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		_ = auth.Revoke(d.apiBase, creds.UID, creds.AccessToken)
+		return 1
+	}
+	old, err := replaceSession(store, name, &credentials.Credentials{UID: creds.UID, RefreshToken: creds.RefreshToken})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: saving the session: %v\n", err)
 		_ = auth.Revoke(d.apiBase, creds.UID, creds.AccessToken)
@@ -125,20 +136,44 @@ func saveLogin(common *commonFlags, creds *auth.Credentials) int {
 	if old != nil && old.UID != creds.UID {
 		endSession(old)
 	}
-	fmt.Fprintf(os.Stderr, "\nLogin successful. Session saved to %s.\n", store.Describe(common.profile))
+	d.activeAccount = name
+	fmt.Fprintf(os.Stderr, "\nLogin successful. Session saved to %s.\nFilters folder: %s\n",
+		store.Describe(name), paths.Tilde(account.FiltersDir(cwd, name)))
 	return 0
 }
 
-// replaceSession saves the profile's new session and returns the one it had,
+// loginAccount names the account a new session belongs to: what --account
+// says, or the user name Proton gives.
+func loginAccount(common *commonFlags, creds *auth.Credentials) (name, cwd string, err error) {
+	if cwd, err = d.cwd(); err != nil {
+		return "", "", err
+	}
+	if common.set["account"] {
+		return common.account, cwd, nil
+	}
+	spin("Signing in…")
+	username, err := d.username(d.apiBase, creds.UID, creds.AccessToken)
+	stopSpinner()
+	if err != nil {
+		return "", "", err
+	}
+	name = strings.ToLower(username)
+	if err := credentials.CheckAccount(name); err != nil {
+		return "", "", fmt.Errorf("%w; pass --account with a name for it", err)
+	}
+	return name, cwd, nil
+}
+
+// replaceSession saves the account's new session and returns the one it had,
 // if that could be read.
-func replaceSession(store credentials.Store, profile string, next *credentials.Credentials) (old *credentials.Credentials, err error) {
-	release, err := lockProfile(profile)
+func replaceSession(store credentials.Store, account string, next *credentials.Credentials) (old *credentials.Credentials, err error) {
+	release, err := lockAccount(account)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	old, _ = store.Load(profile) // a damaged entry is what login repairs
-	return old, store.Save(profile, next)
+	old, _ = store.Load(account) // a damaged entry is what login repairs
+	return old, store.Save(account, next)
 }
 
 // endSession signs out a session that is no longer saved.

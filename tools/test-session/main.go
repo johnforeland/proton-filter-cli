@@ -1,11 +1,11 @@
 // Command test-session gives CI a fresh access token for the Proton test
 // account. The pre-push hook runs it; it is not part of the release.
 //
-// It refreshes the session saved in the 'test' profile of the system keyring
+// It refreshes the session saved in the 'test' account of the system keyring
 // (or logs in with the test login from .env when that fails), saves the
-// rotated refresh token back to that profile, and stores the UID and the
+// rotated refresh token back to that account, and stores the UID and the
 // short-lived access token as GitHub secrets with 'gh secret set'. It never
-// touches the default profile. The refresh token never leaves this machine,
+// touches the accounts you use. The refresh token never leaves this machine,
 // and no token is printed.
 //
 // .env holds only PROTON_TEST_USERNAME and PROTON_TEST_PASSWORD.
@@ -15,22 +15,21 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/lock"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/lock"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 const (
 	keyUsername = "PROTON_TEST_USERNAME"
 	keyPassword = "PROTON_TEST_PASSWORD"
 
-	// profile is the keyring profile of the test account's session.
-	profile = "test"
+	// account is the keyring account of the test account's session.
+	account = "test"
 
 	secretUID    = "PROTON_TEST_UID"
 	secretAccess = "PROTON_TEST_ACCESS_TOKEN"
@@ -42,7 +41,7 @@ var (
 	setSecret                   = ghSecretSet
 	verify                      = waitForCAPTCHA
 	store     credentials.Store = credentials.Keyring{}
-	lockDir                     = appDir
+	lockDir                     = lock.Dir
 )
 
 func main() {
@@ -66,13 +65,13 @@ func run(envPath string) error {
 	if err != nil {
 		return err
 	}
-	release, err := lock.Profile(dir, profile)
+	release, err := lock.Account(dir, account)
 	if err != nil {
 		return fmt.Errorf("locking the session: %w", err)
 	}
 	defer release()
 
-	saved, err := store.Load(profile)
+	saved, err := store.Load(account)
 	if err != nil {
 		return err
 	}
@@ -81,8 +80,8 @@ func run(envPath string) error {
 		return err
 	}
 	// The old refresh token is spent: save the new one before anything else.
-	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: refresh}); err != nil {
-		return fmt.Errorf("saving the new session to %s: %w", store.Describe(profile), err)
+	if err := store.Save(account, &credentials.Credentials{UID: uid, RefreshToken: refresh}); err != nil {
+		return fmt.Errorf("saving the new session to %s: %w", store.Describe(account), err)
 	}
 
 	if err := setSecret(secretUID, uid); err != nil {
@@ -93,12 +92,6 @@ func run(envPath string) error {
 	}
 	fmt.Fprintf(os.Stderr, "test-session: set %s and %s for CI\n", secretUID, secretAccess)
 	return nil
-}
-
-// appDir is where the CLI keeps its locks: its app folder.
-func appDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	return filepath.Join(dir, "proton-filter"), err
 }
 
 // session refreshes the saved session, or logs in when there is none or it

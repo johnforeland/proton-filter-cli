@@ -7,22 +7,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 )
 
 // What sync, copy, delete and rename share.
 
-// loadContext reads the profile's settings and finds the filters folder.
-func loadContext(common *commonFlags, filtersDir string) (config.Settings, string, bool) {
-	set, err := loadSettings(common.account())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
-		return set, "", false
+// loadContext finds the account's filters and backup folders, or the ones the
+// flags name.
+func loadContext(common *commonFlags, filtersDir, backupDir string) (backups, filters string, ok bool) {
+	filters, ok = filtersFolder(common, filtersDir)
+	if !ok {
+		return "", "", false
 	}
-	dir, ok := resolveDir(filtersDir, common.account())
-	return set, dir, ok
+	backups, ok = backupFolder(common, backupDir)
+	return backups, filters, ok
 }
 
 // canAsk reports whether there is a person to ask, and says how to go on
@@ -126,10 +125,10 @@ func done(blocks []block, colour func(string) string, dirs map[string]string) {
 }
 
 // backups names where the backup of each side will go.
-func backups(set config.Settings, sides []string) map[string]string {
+func backups(root string, sides []string) map[string]string {
 	dirs := map[string]string{}
 	for _, side := range sides {
-		dirs[side] = backupDir(set, side)
+		dirs[side] = backupDir(root, side)
 	}
 	return dirs
 }

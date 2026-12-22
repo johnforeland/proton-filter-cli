@@ -11,7 +11,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 )
 
 // fakeProton accepts the refresh token "good" and rotates it to "next". Any
@@ -64,7 +64,7 @@ func writeFile(t *testing.T, content string) string {
 }
 
 // useStore gives run an in-memory store holding the given test session, with
-// a real session in the default profile that must never be touched.
+// a real session in the default account that must never be touched.
 func useStore(t *testing.T, testRefresh string) credentials.Store {
 	t.Helper()
 	keyring.MockInit()
@@ -77,7 +77,7 @@ func useStore(t *testing.T, testRefresh string) credentials.Store {
 		t.Fatal(err)
 	}
 	if testRefresh != "" {
-		if err := mem.Save(profile, &credentials.Credentials{UID: "uid", RefreshToken: testRefresh}); err != nil {
+		if err := mem.Save(account, &credentials.Credentials{UID: "uid", RefreshToken: testRefresh}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +86,7 @@ func useStore(t *testing.T, testRefresh string) credentials.Store {
 	t.Cleanup(func() {
 		store = previous
 		if c, _ := mem.Load("default"); c == nil || c.RefreshToken != "real" {
-			t.Errorf("the default profile changed: %+v", c)
+			t.Errorf("the default account changed: %+v", c)
 		}
 	})
 	return mem
@@ -107,8 +107,8 @@ func TestRun_RefreshesSavedSession(t *testing.T) {
 	if secrets[secretUID] != "uid" || secrets[secretAccess] != "access" {
 		t.Errorf("secrets = %v", secrets)
 	}
-	if c, _ := mem.Load(profile); c == nil || c.RefreshToken != "next" {
-		t.Errorf("test profile = %+v, want the rotated token", c)
+	if c, _ := mem.Load(account); c == nil || c.RefreshToken != "next" {
+		t.Errorf("test account = %+v, want the rotated token", c)
 	}
 }
 

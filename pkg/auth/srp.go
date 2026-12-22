@@ -15,8 +15,8 @@ import (
 
 	srp "github.com/ProtonMail/go-srp"
 
-	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/protonhttp"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
 )
 
 const srpBitLength = 2048

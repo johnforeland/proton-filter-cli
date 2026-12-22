@@ -8,21 +8,24 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
-	"github.com/johnforeland/proton-filter-cli/internal/safetext"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/safetext"
 )
 
 // ---- check ----
 
 func runCheck(args []string) int {
 	fs, common := newFlagSet("lint")
-	filtersDir := fs.String("filters-dir", "", "Read .sieve files from `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Read .sieve files from `dir` (default: the account's filters folder)")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := *filtersDir, true
+	if dir == "" {
+		dir, ok = filtersFolder(common, "")
+	}
 	if !ok {
 		return 1
 	}

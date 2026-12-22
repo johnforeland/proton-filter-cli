@@ -21,7 +21,7 @@ Sleep 1s
 Show
 
 Sleep 1s
-Type "proton-filter sync --from local --to proton"
+Type "proton-filter sync --to proton"
 Sleep 800ms
 Enter
 Sleep 4s

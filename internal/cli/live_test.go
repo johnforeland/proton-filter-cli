@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/syncer"
 )
 
 // ---- session ----
@@ -144,7 +144,13 @@ func newLive(t *testing.T) *live {
 	uid, access := liveSession(t)
 	l := &live{t: t, parent: t, guard: installGuard(t), client: api.New(api.DefaultAPIBase, uid, access, nil)}
 
-	// runSync uses only this access token: no profile is read or saved.
+	// Backups go to a temporary folder.
+	saved := d.cwd
+	cwd := t.TempDir()
+	d.cwd = func() (string, error) { return cwd, nil }
+	t.Cleanup(func() { d.cwd = saved })
+
+	// runSync uses only this access token: no session is read or saved.
 	t.Setenv("PROTON_CREDENTIALS_FILE", "")
 	t.Setenv("PROTON_UID", uid)
 	t.Setenv("PROTON_ACCESS_TOKEN", access)

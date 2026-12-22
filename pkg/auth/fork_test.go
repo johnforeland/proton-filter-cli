@@ -153,3 +153,24 @@ func TestLoginWithQR_Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestUsername(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{`{"Code":1000,"User":{"Name":"jane","Email":"jane@pm.me"}}`, "jane"},
+		{`{"Code":1000,"User":{"Name":"","Email":"jane@example.com"}}`, "jane@example.com"},
+		{`{"Code":1000,"User":{}}`, ""},
+		{`{"Code":2000,"Error":"no"}`, ""},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/core/v4/users" || r.Header.Get("x-pm-uid") != "uid" || r.Header.Get("Authorization") != "Bearer access" {
+				t.Errorf("request = %s %s %v", r.Method, r.URL.Path, r.Header)
+			}
+			_, _ = w.Write([]byte(tt.body))
+		}))
+		got, err := Username(srv.URL, "uid", "access")
+		srv.Close()
+		if got != tt.want || (err == nil) != (tt.want != "") {
+			t.Errorf("%s: Username = %q, %v; want %q", tt.body, got, err, tt.want)
+		}
+	}
+}

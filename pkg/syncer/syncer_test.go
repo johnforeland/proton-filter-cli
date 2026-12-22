@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
 )
 
 // mockClient is a test double for FilterClient.

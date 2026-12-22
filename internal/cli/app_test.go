@@ -14,10 +14,11 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/auth"
-	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/credentials"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/account"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // fakeAPI accepts one refresh token, rotates it to "rotated", and serves one
@@ -177,11 +178,16 @@ func setup(t *testing.T, f *fakeAPI) {
 	d.apiBase = srv.URL
 	t.Cleanup(func() { d.apiBase = previous })
 
-	// Settings and backups go to a temporary folder, never the real one.
-	app := t.TempDir()
-	previousApp := d.appDir
-	d.appDir = func() (string, error) { return app, nil }
-	t.Cleanup(func() { d.appDir = previousApp })
+	// Accounts, backups and locks go to temporary folders, never real ones.
+	// There is one account, "default".
+	cwd, locks := t.TempDir(), t.TempDir()
+	d.cwd = func() (string, error) { return cwd, nil }
+	d.lockDir = func() (string, error) { return locks, nil }
+	d.username = func(string, string, string) (string, error) { return "default", nil }
+	d.activeAccount = ""
+	if err := account.Create(cwd, "default"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Nothing waits for a key press in tests.
 	previousWait := d.waitForKey
@@ -200,35 +206,38 @@ func refuse(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"Code":2000,"Error":"refused"}`))
 }
 
-func save(t *testing.T, store credentials.Store, profile, uid, token string) {
+func save(t *testing.T, store credentials.Store, account, uid, token string) {
 	t.Helper()
-	if err := store.Save(profile, &credentials.Credentials{UID: uid, RefreshToken: token}); err != nil {
+	if err := store.Save(account, &credentials.Credentials{UID: uid, RefreshToken: token}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func refreshToken(t *testing.T, store credentials.Store, profile string) string {
+func refreshToken(t *testing.T, store credentials.Store, name string) string {
 	t.Helper()
-	c, err := store.Load(profile)
+	c, err := store.Load(name)
 	if err != nil || c == nil {
-		t.Fatalf("load %s: %+v, %v", profile, c, err)
+		t.Fatalf("load %s: %+v, %v", name, c, err)
 	}
 	return c.RefreshToken
 }
 
-func TestList_UsesTheChosenProfile(t *testing.T) {
+func TestList_UsesTheChosenAccount(t *testing.T) {
 	tests := []struct {
 		name        string
 		args        []string
-		wantProfile string
+		wantAccount string
 	}{
-		{name: "default", wantProfile: "default"},
-		{name: "--profile test", args: []string{"--profile", "test"}, wantProfile: "test"},
+		{name: "default", wantAccount: "default"},
+		{name: "--account test", args: []string{"--account", "test"}, wantAccount: "test"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeAPI{validRefresh: tt.wantProfile + "-token"}
+			f := &fakeAPI{validRefresh: tt.wantAccount + "-token"}
 			setup(t, f)
+			if tt.args != nil {
+				addAccount(t, "test")
+			}
 			store := credentials.Keyring{}
 			save(t, store, "default", "real", "default-token")
 			save(t, store, "test", "test", "test-token")
@@ -236,16 +245,16 @@ func TestList_UsesTheChosenProfile(t *testing.T) {
 			if exit := runList(tt.args); exit != 0 {
 				t.Fatalf("exit = %d", exit)
 			}
-			if got := f.refreshes(); !slices.Equal(got, []string{tt.wantProfile + "-token"}) {
-				t.Errorf("refreshed %v, want only the %s profile's token", got, tt.wantProfile)
+			if got := f.refreshes(); !slices.Equal(got, []string{tt.wantAccount + "-token"}) {
+				t.Errorf("refreshed %v, want only the %s account's token", got, tt.wantAccount)
 			}
-			for _, profile := range []string{"default", "test"} {
-				want := profile + "-token"
-				if profile == tt.wantProfile {
+			for _, name := range []string{"default", "test"} {
+				want := name + "-token"
+				if name == tt.wantAccount {
 					want = "rotated"
 				}
-				if got := refreshToken(t, store, profile); got != want {
-					t.Errorf("profile %s holds %q, want %q", profile, got, want)
+				if got := refreshToken(t, store, name); got != want {
+					t.Errorf("account %s holds %q, want %q", name, got, want)
 				}
 			}
 		})
@@ -260,7 +269,7 @@ func TestSync_SavesRotatedTokenFirst(t *testing.T) {
 	save(t, store, "default", "uid", "token")
 	f.onList = func() {
 		if got := refreshToken(t, store, "default"); got != "rotated" {
-			t.Errorf("listing filters while the profile still holds %q", got)
+			t.Errorf("listing filters while the account still holds %q", got)
 		}
 	}
 	if exit := runSync([]string{"--to", "proton", "--dry-run", "--filters-dir", writeFilters(t, "new")}); exit != 0 {
@@ -289,15 +298,15 @@ func TestSync_StopsWhenSavingFails(t *testing.T) {
 	}
 }
 
-func TestSync_NoSessionForProfile(t *testing.T) {
+func TestSync_NoSessionForAccount(t *testing.T) {
 	f := &fakeAPI{}
 	setup(t, f)
 	save(t, credentials.Keyring{}, "default", "real", "token")
-	if exit := runSync([]string{"--to", "proton", "--profile", "test", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
+	if exit := runSync([]string{"--to", "proton", "--account", "test", "--filters-dir", writeFilters(t, "new")}); exit != 1 {
 		t.Errorf("exit = %d, want 1", exit)
 	}
 	if len(f.calls) != 0 {
-		t.Errorf("calls = %v, want none: the default profile must not be used instead", f.calls)
+		t.Errorf("calls = %v, want none: the default account must not be used instead", f.calls)
 	}
 }
 
@@ -336,9 +345,9 @@ func TestAccessToken(t *testing.T) {
 		wantCalls []string
 	}{
 		{name: "used as is", uid: "uid", wantCalls: []string{"list"}},
-		{name: "rejected: no fallback to a profile", uid: "uid", reject: true, wantExit: 1},
-		{name: "with --profile", args: []string{"--profile", "test"}, uid: "uid", wantExit: 1},
-		{name: "with --profile default", args: []string{"--profile", "default"}, uid: "uid", wantExit: 1},
+		{name: "rejected: no fallback to a session", uid: "uid", reject: true, wantExit: 1},
+		{name: "with an account that has no folder", args: []string{"--account", "test"}, uid: "uid", wantExit: 1},
+		{name: "with --account", args: []string{"--account", "default"}, uid: "uid", wantCalls: []string{"list"}},
 		{name: "with --credentials-file", args: []string{"--credentials-file", "x.json"}, uid: "uid", wantExit: 1},
 		{name: "without PROTON_UID", wantExit: 1},
 	}
@@ -360,7 +369,7 @@ func TestAccessToken(t *testing.T) {
 				t.Errorf("calls = %v, want %v", f.calls, tt.wantCalls)
 			}
 			if got := refreshToken(t, credentials.Keyring{}, "default"); got != "token" {
-				t.Errorf("the default profile was used: it holds %q", got)
+				t.Errorf("the default account was used: it holds %q", got)
 			}
 		})
 	}
@@ -369,8 +378,8 @@ func TestAccessToken(t *testing.T) {
 func TestFlags(t *testing.T) {
 	setup(t, &fakeAPI{})
 	for _, args := range [][]string{
-		{"--profile", "Bad Name"},
-		{"--profile", ""},
+		{"--account", "Bad Name"},
+		{"--account", ""},
 		{"extra"},
 		{"--unknown"},
 	} {
@@ -446,7 +455,7 @@ func TestCheck_Command(t *testing.T) {
 		want int
 	}{
 		{[]string{"--filters-dir", good}, 0},
-		{[]string{"--filters-dir", good, "--profile", "test"}, 0},
+		{[]string{"--filters-dir", good, "--account", "test"}, 0},
 		{[]string{"--filters-dir", bad}, 1},
 		{[]string{"--filters-dir", t.TempDir()}, 1},
 		{[]string{"--filters-dir", filepath.Join(good, "missing")}, 1},
@@ -497,7 +506,7 @@ func TestLogin_QR(t *testing.T) {
 		return &auth.Credentials{UID: "qr-uid", AccessToken: "a", RefreshToken: "qr-refresh"}, nil
 	}
 
-	if exit := runLogin([]string{"--profile", "test"}); exit != 0 {
+	if exit := runLogin([]string{"--account", "test"}); exit != 0 {
 		t.Fatalf("exit = %d, want 0", exit)
 	}
 	if shown == "" {
@@ -505,16 +514,16 @@ func TestLogin_QR(t *testing.T) {
 	}
 	got, err := credentials.Keyring{}.Load("test")
 	if err != nil || got == nil || got.UID != "qr-uid" || got.RefreshToken != "qr-refresh" {
-		t.Errorf("test profile = %+v, %v; want the QR session", got, err)
+		t.Errorf("test account = %+v, %v; want the QR session", got, err)
 	}
 	if def, _ := (credentials.Keyring{}).Load("default"); def != nil {
-		t.Errorf("default profile = %+v, want untouched", def)
+		t.Errorf("default account = %+v, want untouched", def)
 	}
 
 	d.loginWithQR = func(string, auth.ShowCodeFunc) (*auth.Credentials, error) {
 		return nil, auth.ErrQRCodeExpired
 	}
-	if exit := runLogin([]string{"--profile", "other"}); exit != 1 {
+	if exit := runLogin([]string{"--account", "other"}); exit != 1 {
 		t.Errorf("expired: exit = %d, want 1", exit)
 	}
 	if got, _ := (credentials.Keyring{}).Load("other"); got != nil {

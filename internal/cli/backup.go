@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/paths"
 
-	"github.com/johnforeland/proton-filter-cli/internal/config"
-	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/sieve"
 
-	"github.com/johnforeland/proton-filter-cli/internal/backup"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/backup"
 )
 
 type event = backup.Event
@@ -19,8 +18,11 @@ func newChange(name, action, local, remote string) backup.Change {
 }
 
 // backupDir is where a backup of side ("proton" or "local") made now goes.
-func backupDir(s config.Settings, side string) string {
-	return backup.Dir(s.BackupDir, side, d.now())
+// backupsKept is how many backups are kept of each side.
+const backupsKept = 10
+
+func backupDir(root, side string) string {
+	return backup.Dir(root, side, d.now())
 }
 
 // sideLabel is how a side is named in output.
@@ -48,7 +50,7 @@ func backedUp(dirs map[string]string) {
 // writeBackups backs up each side in dirs, whole, before anything changes,
 // and sets each side's folder in dirs to the one written.
 // It says what went wrong and returns false if one can't be written.
-func writeBackups(set config.Settings, dirs map[string]string, b both, events map[string]event) bool {
+func writeBackups(dirs map[string]string, b both, events map[string]event) bool {
 	for side, dir := range dirs {
 		scripts := b.local
 		if side == sideProton {
@@ -61,7 +63,7 @@ func writeBackups(set config.Settings, dirs map[string]string, b both, events ma
 		if side == sideProton {
 			state = protonState(b.remote)
 		}
-		written, err := writeBackup(dir, set.BackupsKept, scripts, state, events[side])
+		written, err := writeBackup(dir, backupsKept, scripts, state, events[side])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", side, err)
 			return false
@@ -72,10 +74,10 @@ func writeBackups(set config.Settings, dirs map[string]string, b both, events ma
 }
 
 // copyEvents are the events of a copy, by the side each changes.
-func copyEvents(b both, plan copyPlan, profile, dir string) map[string]event {
+func copyEvents(b both, plan copyPlan, account, dir string) map[string]event {
 	events := map[string]event{}
 	if len(plan.toProton) > 0 {
-		ev := event{Event: "copy", Profile: profile, Side: sideProton, From: sideLocal, To: sideProton, FiltersDir: dir}
+		ev := event{Event: "copy", Account: account, Side: sideProton, From: sideLocal, To: sideProton, FiltersDir: dir}
 		for _, n := range plan.toProton {
 			action, old := "create", ""
 			if b.inRemote(n) {
@@ -86,7 +88,7 @@ func copyEvents(b both, plan copyPlan, profile, dir string) map[string]event {
 		events[sideProton] = ev
 	}
 	if len(plan.toLocal) > 0 {
-		ev := event{Event: "copy", Profile: profile, Side: sideLocal, From: sideProton, To: sideLocal, FiltersDir: dir}
+		ev := event{Event: "copy", Account: account, Side: sideLocal, From: sideProton, To: sideLocal, FiltersDir: dir}
 		for _, n := range plan.toLocal {
 			action, old := "create", ""
 			if b.inLocal(n) {
@@ -100,17 +102,17 @@ func copyEvents(b both, plan copyPlan, profile, dir string) map[string]event {
 }
 
 // deleteEvents are the events of a delete, by the side each changes.
-func deleteEvents(b both, plan deletePlan, profile, dir string) map[string]event {
+func deleteEvents(b both, plan deletePlan, account, dir string) map[string]event {
 	events := map[string]event{}
 	if len(plan.local) > 0 {
-		ev := event{Event: "delete", Profile: profile, Side: sideLocal, FiltersDir: dir}
+		ev := event{Event: "delete", Account: account, Side: sideLocal, FiltersDir: dir}
 		for _, n := range plan.local {
 			ev.Changes = append(ev.Changes, newChange(n, "delete", b.local[n], ""))
 		}
 		events[sideLocal] = ev
 	}
 	if len(plan.proton) > 0 {
-		ev := event{Event: "delete", Profile: profile, Side: sideProton, FiltersDir: dir}
+		ev := event{Event: "delete", Account: account, Side: sideProton, FiltersDir: dir}
 		for _, n := range plan.proton {
 			ev.Changes = append(ev.Changes, newChange(n, "delete", "", b.remote[n].Sieve))
 		}
@@ -120,12 +122,12 @@ func deleteEvents(b both, plan deletePlan, profile, dir string) map[string]event
 }
 
 // event is the sync event for the changes in p.
-func (p *syncPlan) event(profile, dir string) event {
+func (p *syncPlan) event(account, dir string) event {
 	from, to := sideProton, sideLocal
 	if p.toProton {
 		from, to = sideLocal, sideProton
 	}
-	ev := event{Event: "sync", Profile: profile, Side: to, From: from, To: to, FiltersDir: dir, Order: p.Order}
+	ev := event{Event: "sync", Account: account, Side: to, From: from, To: to, FiltersDir: dir, Order: p.Order}
 	// Diffs are always local against Proton, as everywhere else.
 	for _, group := range []struct {
 		action string

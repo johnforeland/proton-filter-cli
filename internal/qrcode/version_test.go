@@ -6,7 +6,7 @@ package qrcode
 import (
 	"testing"
 
-	bitset "github.com/johnforeland/proton-filter-cli/internal/qrcode/bitset"
+	bitset "github.com/johnforeland/proton-filter-cli/v2/internal/qrcode/bitset"
 )
 
 func TestFormatInfo(t *testing.T) {

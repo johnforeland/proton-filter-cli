@@ -19,7 +19,7 @@ func stores(t *testing.T) map[string]Store {
 	}
 }
 
-func TestStore_SaveLoadPerProfile(t *testing.T) {
+func TestStore_SaveLoadPerAccount(t *testing.T) {
 	for name, store := range stores(t) {
 		t.Run(name, func(t *testing.T) {
 			if got, err := store.Load("default"); got != nil || err != nil {
@@ -34,13 +34,13 @@ func TestStore_SaveLoadPerProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for profile, want := range map[string]Credentials{
+			for account, want := range map[string]Credentials{
 				"default": {UID: "real", RefreshToken: "rotated"},
 				"test":    {UID: "test", RefreshToken: "t"},
 			} {
-				got, err := store.Load(profile)
+				got, err := store.Load(account)
 				if err != nil || got == nil || *got != want {
-					t.Errorf("Load(%q) = %+v, %v; want %+v", profile, got, err, want)
+					t.Errorf("Load(%q) = %+v, %v; want %+v", account, got, err, want)
 				}
 			}
 			if got, err := store.Load("other"); got != nil || err != nil {
@@ -56,12 +56,12 @@ func TestStore_Refuses(t *testing.T) {
 			if err := store.Save("default", &Credentials{UID: "uid"}); err == nil {
 				t.Error("saved credentials without a refresh token")
 			}
-			for _, profile := range []string{"", "Default", "../x", "a b", strings.Repeat("a", 65)} {
-				if err := store.Save(profile, &Credentials{UID: "u", RefreshToken: "r"}); err == nil {
-					t.Errorf("saved under profile %q", profile)
+			for _, account := range []string{"", "Default", "../x", "..", ".hidden", "a/b", "a b", strings.Repeat("a", 129)} {
+				if err := store.Save(account, &Credentials{UID: "u", RefreshToken: "r"}); err == nil {
+					t.Errorf("saved under account %q", account)
 				}
-				if _, err := store.Load(profile); err == nil {
-					t.Errorf("loaded profile %q", profile)
+				if _, err := store.Load(account); err == nil {
+					t.Errorf("loaded account %q", account)
 				}
 			}
 		})
@@ -73,7 +73,7 @@ func TestKeyring_DamagedEntry(t *testing.T) {
 	if err := keyring.Set(keyringService, "default", "not json"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Keyring{}).Load("default"); err == nil || !strings.Contains(err.Error(), "login --profile default") {
+	if _, err := (Keyring{}).Load("default"); err == nil || !strings.Contains(err.Error(), "login --account default") {
 		t.Errorf("err = %v, want advice to log in again", err)
 	}
 }
@@ -100,11 +100,11 @@ func TestFile_Permissions(t *testing.T) {
 
 func TestFile_Damaged(t *testing.T) {
 	f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
-	if err := os.WriteFile(f.Path, []byte(`{"profiles":{"default":{"uid":"u"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(f.Path, []byte(`{"accounts":{"default":{"uid":"u"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Load("default"); err == nil {
-		t.Error("loaded a profile without a refresh token")
+		t.Error("loaded a account without a refresh token")
 	}
 	if err := os.WriteFile(f.Path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestFile_RefusesOtherFormats(t *testing.T) {
 	for _, content := range []string{
 		`{"token":"x"}`,
 		`{}`,
-		`{"profiles":{},"uid":"u"}`,
+		`{"accounts":{},"uid":"u"}`,
 		`[]`,
 	} {
 		f := File{Path: filepath.Join(t.TempDir(), "credentials.json")}
@@ -167,8 +167,8 @@ func TestStore_Delete(t *testing.T) {
 			if err := store.Delete("default"); err != nil {
 				t.Errorf("deleting nothing: %v", err)
 			}
-			for _, profile := range []string{"default", "test"} {
-				if err := store.Save(profile, &Credentials{UID: "u", RefreshToken: profile}); err != nil {
+			for _, account := range []string{"default", "test"} {
+				if err := store.Save(account, &Credentials{UID: "u", RefreshToken: account}); err != nil {
 					t.Fatal(err)
 				}
 			}

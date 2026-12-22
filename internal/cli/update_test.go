@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnforeland/proton-filter-cli/internal/update"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/update"
 )
 
 // githubServer answers for GitHub's latest-release endpoint with no files.

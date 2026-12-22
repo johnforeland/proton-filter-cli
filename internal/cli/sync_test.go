@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
+	"github.com/johnforeland/proton-filter-cli/v2/pkg/syncer"
 
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 )
 
 // The fake API has one filter, "old", with the script "keep;".
@@ -128,7 +128,7 @@ func TestSyncToProton_Screens(t *testing.T) {
 	}
 
 	// The backup holds the cloud rules from before the sync.
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
 	if err != nil || string(b) != "keep;" {
 		t.Errorf("backup = %q, %v", b, err)
@@ -166,7 +166,7 @@ func TestSyncToProton_CancelAndBack(t *testing.T) {
 	if !d.skipPause {
 		t.Error("cancel would still show 'Press any key'")
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
 		t.Error("a backup was made though nothing changed")
 	}
@@ -227,7 +227,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	if got := contents(t, dir); len(got) != 2 || got["filters.json"] == "" || got["old"] != "keep;\n" {
 		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	backup := contents(t, filepath.Join(app, "default", "backups", "local", "20261220T143005Z"))
 	if backup["old"] != "stop;" || backup["mine"] != "stop;" {
 		t.Errorf("backup = %q, want both local files as they were", backup)
@@ -269,29 +269,6 @@ func TestBackups_KeepsTheNewest(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "proton", "20261203T000000Z", "event.json")); err != nil {
 		t.Errorf("no event.json in a backup: %v", err)
-	}
-}
-
-func TestSettings(t *testing.T) {
-	setup(t, &fakeAPI{})
-	d.colour = false
-	stdout(t, func() {
-		if exit := runSettings([]string{"backups-kept", "3"}); exit != 0 {
-			t.Errorf("set: exit = %d", exit)
-		}
-		for _, bad := range [][]string{{"backups-kept", "0"}, {"backups-kept", "-1"}, {"backups-kept", "x"}, {"colour", "red"}, {"backup-path", " "}, {"one"}} {
-			if exit := runSettings(bad); exit != 1 {
-				t.Errorf("%v: exit = %d, want 1", bad, exit)
-			}
-		}
-	})
-	s, err := loadSettings("default")
-	if err != nil || s.BackupsKept != 3 || !strings.HasSuffix(s.BackupDir, "backups") {
-		t.Errorf("settings = %+v, %v", s, err)
-	}
-	out := stdout(t, func() { runSettings(nil) })
-	if !strings.Contains(out, "backups-kept   3") {
-		t.Errorf("settings output:\n%s", out)
 	}
 }
 
@@ -339,41 +316,6 @@ func TestScreen_LiveHeader(t *testing.T) {
 	// Going from three header lines to one moves the cursor up by what was drawn.
 	if !strings.Contains(out.String(), "\x1b[6A") {
 		t.Errorf("the redraw should go up 6 lines (3 header + 3 rows): %q", out.String())
-	}
-}
-
-func TestSettings_SaveAndCancel(t *testing.T) {
-	signedIn(t)
-	atTerminal(t)
-	oldRead := d.readSetting
-	t.Cleanup(func() { d.readSetting = oldRead })
-	answers := map[string]string{"backups-kept: ": "4"}
-	d.readSetting = func(prompt string, path bool) (string, bool) {
-		v, ok := answers[prompt]
-		return v, ok
-	}
-
-	// Cancel throws the edit away.
-	screenAnswers(t, screenStep{choose: "backups-kept"}, screenStep{choose: "Cancel"})
-	stdout(t, func() { runSettings(nil) })
-	if s, _ := loadSettings("default"); s.BackupsKept == 4 {
-		t.Error("Cancel saved the change")
-	}
-
-	// Esc in the prompt changes nothing; Save keeps the edit.
-	answers["filters-path: "] = ""
-	delete(answers, "filters-path: ")
-	seen := screenAnswers(t,
-		screenStep{choose: "filters-path"},
-		screenStep{choose: "backups-kept"},
-		screenStep{choose: "Save"},
-	)
-	stdout(t, func() { runSettings(nil) })
-	if s, _ := loadSettings("default"); s.BackupsKept != 4 {
-		t.Errorf("backups-kept = %d after Save, want 4", s.BackupsKept)
-	}
-	if got := plain((*seen)[2].rows[2].Text); !strings.HasSuffix(got, "4") {
-		t.Errorf("the edit isn't shown before saving: %q", got)
 	}
 }
 
