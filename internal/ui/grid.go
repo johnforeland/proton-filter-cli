@@ -59,21 +59,21 @@ func ShowGrid(st Styler, header, cols []string, rows [][]Cell, actions []Row, at
 		return GridEvent{}, rows, false
 	}
 	defer term.Restore(fd, state)
-	return Grid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth())
+	return Grid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth(), TermHeight())
 }
 
 // grid shows header lines, a Row of column titles, the rows and the actions.
 // Arrows (or hjkl) move, Space ticks a checkbox or presses a button, Enter
 // does the same or chooses an action, and Esc, q or Ctrl+C goes back. The
 // terminal must be in raw mode.
-func Grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int) (GridEvent, [][]Cell, bool) {
-	return grid(in, out, st, header, cols, rows, actions, at, width, false)
+func Grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width, height int) (GridEvent, [][]Cell, bool) {
+	return grid(in, out, st, header, cols, rows, actions, at, width, height, false)
 }
 
 // BoxGrid is a Grid drawn as a bordered table: the cursor shows as ">" inside
 // the cell it is on.
-func BoxGrid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int) (GridEvent, [][]Cell, bool) {
-	return grid(in, out, st, header, cols, rows, actions, at, width, true)
+func BoxGrid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width, height int) (GridEvent, [][]Cell, bool) {
+	return grid(in, out, st, header, cols, rows, actions, at, width, height, true)
 }
 
 // ShowBoxGrid shows a BoxGrid on the terminal.
@@ -84,10 +84,10 @@ func ShowBoxGrid(st Styler, header, cols []string, rows [][]Cell, actions []Row,
 		return GridEvent{}, rows, false
 	}
 	defer term.Restore(fd, state)
-	return BoxGrid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth())
+	return BoxGrid(os.Stdin, os.Stderr, st, header, cols, rows, actions, at, TermWidth(), TermHeight())
 }
 
-func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width int, boxed bool) (GridEvent, [][]Cell, bool) {
+func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows [][]Cell, actions []Row, at GridPos, width, height int, boxed bool) (GridEvent, [][]Cell, bool) {
 	cp := make([][]Cell, len(rows))
 	for i, r := range rows {
 		cp[i] = append([]Cell(nil), r...)
@@ -161,18 +161,18 @@ func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows []
 	}
 	widths[0] = min(widths[0], max(10, width-others-4))
 
-	build := func() []string {
+	header = flatten(header, width)
+	build := func() (top, body, bottom []string) {
 		if boxed {
 			return buildBox(st, header, cols, rows, actions, pos, widths)
 		}
-		var lines []string
-		lines = append(lines, header...)
+		top = append(top, header...)
 		var b strings.Builder
 		b.WriteString("  ")
 		for i, t := range cols {
 			b.WriteString(st.Bold(t) + strings.Repeat(" ", max(0, widths[i]-VisibleLen(t))) + "   ")
 		}
-		lines = append(lines, strings.TrimRight(b.String(), " "))
+		top = append(top, strings.TrimRight(b.String(), " "))
 		for r, cells := range rows {
 			b.Reset()
 			if pos.R == r {
@@ -197,9 +197,9 @@ func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows []
 				}
 				b.WriteString(text + pad + "   ")
 			}
-			lines = append(lines, strings.TrimRight(b.String(), " "))
+			body = append(body, strings.TrimRight(b.String(), " "))
 		}
-		lines = append(lines, "")
+		bottom = append(bottom, "")
 		for i, a := range actions {
 			text := a.Text
 			switch {
@@ -209,22 +209,33 @@ func grid(in io.Reader, out io.Writer, st Styler, header, cols []string, rows []
 			default:
 				text = "  " + text
 			}
-			lines = append(lines, text)
+			bottom = append(bottom, text)
 		}
-		return lines
+		return top, body, bottom
 	}
 
-	height := len(build())
+	drawn := 0
+	var list view
 	draw := func(first bool) {
 		if !first {
-			fmt.Fprintf(out, "\x1b[%dA", height)
+			fmt.Fprintf(out, "\x1b[%dA", drawn)
 		}
 		fmt.Fprint(out, "\r\x1b[J")
-		for _, l := range build() {
-			fmt.Fprintf(out, "%s\r\n", l)
+		top, body, bottom := build()
+		if space := usable(height) - len(top) - len(bottom); height > 0 && len(body) > space {
+			space = max(3, space)
+			if pos.R < len(rows) {
+				list.follow(pos.R, len(body), space)
+			}
+			body = list.cut(body, space)
+		}
+		lines := append(append(top, body...), bottom...)
+		drawn = len(lines)
+		for _, l := range lines {
+			fmt.Fprintf(out, "%s\r\n", clip(l, width))
 		}
 	}
-	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", height) }
+	clear := func() { fmt.Fprintf(out, "\x1b[%dA\r\x1b[J", drawn) }
 
 	fmt.Fprint(out, "\x1b[?25l")
 	defer fmt.Fprint(out, "\x1b[?25h")
@@ -285,8 +296,8 @@ func abs(n int) int {
 }
 
 // buildBox draws the grid as a bordered table, then the actions.
-func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, pos GridPos, widths []int) []string {
-	lines := append([]string(nil), header...)
+func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, pos GridPos, widths []int) (top, body, bottom []string) {
+	top = append(top, header...)
 	w := make([]int, len(widths))
 	for i := range widths {
 		w[i] = widths[i] + 2
@@ -310,7 +321,7 @@ func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, po
 	for i, t := range cols {
 		titles[i] = st.Bold(t)
 	}
-	lines = append(lines, rule("┌", "┬", "┐"), row(titles), rule("├", "┼", "┤"))
+	top = append(top, rule("┌", "┬", "┐"), row(titles), rule("├", "┼", "┤"))
 	for r, cells := range rows {
 		texts := make([]string, len(cells))
 		for c, cl := range cells {
@@ -325,9 +336,9 @@ func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, po
 			}
 			texts[c] = text
 		}
-		lines = append(lines, row(texts))
+		body = append(body, row(texts))
 	}
-	lines = append(lines, rule("└", "┴", "┘"), "")
+	bottom = append(bottom, rule("└", "┴", "┘"), "")
 	for i, a := range actions {
 		text := a.Text
 		switch {
@@ -337,7 +348,7 @@ func buildBox(st Styler, header, cols []string, rows [][]Cell, actions []Row, po
 		default:
 			text = "  " + text
 		}
-		lines = append(lines, text)
+		bottom = append(bottom, text)
 	}
-	return lines
+	return top, body, bottom
 }

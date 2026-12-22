@@ -46,6 +46,14 @@ func Plain(s string) string { return ansi.ReplaceAllString(s, "") }
 // VisibleLen is the width of s in runes, not counting colour codes.
 func VisibleLen(s string) int { return utf8.RuneCountInString(Plain(s)) }
 
+// TermHeight is the height of the terminal on stderr, or 0 when unknown.
+func TermHeight() int {
+	if _, h, err := term.GetSize(int(os.Stderr.Fd())); err == nil {
+		return h
+	}
+	return 0
+}
+
 // TermWidth is the width of the terminal on stderr, or 100.
 func TermWidth() int {
 	if w, _, err := term.GetSize(int(os.Stderr.Fd())); err == nil && w > 20 {
