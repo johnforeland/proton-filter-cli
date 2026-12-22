@@ -1,0 +1,14 @@
+{
+  "order": [
+    "vip-sender",
+    "work-alerts",
+    "github-notifications",
+    "calendar-invites",
+    "receipts",
+    "archive-invoices",
+    "newsletters"
+  ],
+  "disabled": [
+    "calendar-invites"
+  ]
+}
