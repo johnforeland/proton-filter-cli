@@ -1,5 +1,5 @@
 // Package paths has the small helpers for folders people type and read:
-// ~ expansion, absolute paths, shell quoting and completion.
+// ~ expansion, absolute paths and completion.
 package paths
 
 import (
@@ -41,13 +41,6 @@ func ExpandHome(path string) string {
 func Abs(path string) (string, error) {
 	abs, err := filepath.Abs(ExpandHome(strings.TrimSpace(path)))
 	return filepath.Clean(abs), err
-}
-
-// ShellQuote quotes a path so it can be pasted into a shell. A leading ~ is
-// kept outside the quotes only when it can be: the program expands '~/x'
-// itself, so the quotes are safe to keep.
-func ShellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // Complete suggests folders for what has been typed so far, as full

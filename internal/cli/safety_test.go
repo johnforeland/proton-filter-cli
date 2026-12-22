@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,5 +124,70 @@ func TestSync_ListsOnce(t *testing.T) {
 	stdout(t, func() { runSync([]string{"--to", "proton", "--no-confirm", "--filters-dir", dir}) })
 	if f.lists != 1 || !slices.Equal(f.mutations(), []string{"DELETE", "POST"}) {
 		t.Errorf("lists = %d, mutations = %v", f.lists, f.mutations())
+	}
+}
+
+func TestLocalChangedSinceListed_ChangesNothing(t *testing.T) {
+	signedIn(t)
+	atTerminal(t)
+	dir := dirWith(t, map[string]string{"mine": "stop;"})
+	d.showScreen = func(_ []string, rows []ui.Row) (int, []ui.Row, bool) {
+		t.Fatal("unexpected screen")
+		return 0, rows, false
+	}
+	old := d.showLive
+	t.Cleanup(func() { d.showLive = old })
+	d.showLive = func(_ func([]ui.Row) []string, rows []ui.Row) (int, []ui.Row, bool) {
+		// Edited while the choice screen is open.
+		if err := os.WriteFile(filepath.Join(dir, "mine.sieve"), []byte("keep;"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return 4, rows, true // Sync filters
+	}
+	stdout(t, func() {
+		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("exit = %d, want 1", exit)
+		}
+	})
+	if got := contents(t, dir); len(got) != 1 || got["mine"] != "keep;" {
+		t.Errorf("files = %q, want only the edited one", got)
+	}
+	noBackups(t)
+}
+
+func TestCopy_ChecksBeforeAnythingElse(t *testing.T) {
+	f := signedIn(t)
+	dir := dirWith(t, map[string]string{"bad": "if {{{"})
+	for _, extra := range []string{"--dry-run", "--no-confirm"} {
+		stdout(t, func() {
+			if exit := runCopy([]string{"--to", "proton", "bad", extra, "--filters-dir", dir}); exit != 1 {
+				t.Errorf("%s: exit = %d, want 1", extra, exit)
+			}
+		})
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("the session was used for a script that fails lint: %v", f.calls)
+	}
+	noBackups(t)
+}
+
+func TestDelete_RepeatedName(t *testing.T) {
+	f := signedIn(t)
+	out := stdout(t, func() {
+		if exit := runDelete([]string{"--from", "proton", "old", "old", "--no-confirm", "--filters-dir", t.TempDir()}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if m := f.mutations(); !slices.Equal(m, []string{"DELETE"}) || strings.Count(plain(out), "- old") != 1 {
+		t.Errorf("mutations = %v, output:\n%s", m, out)
+	}
+}
+
+func TestHelp_RunTakesNames(t *testing.T) {
+	setup(t, &fakeAPI{})
+	out := captureHelp(t)
+	dispatch([]string{"run", "--help"})
+	if !strings.Contains(out.String(), "run [name...] [flags]") {
+		t.Errorf("help:\n%s", out)
 	}
 }

@@ -137,12 +137,3 @@ func (c Config) Profiles() []string {
 	slices.Sort(found[1:])
 	return found
 }
-
-// Known lists the profiles under the saved layout.
-func Known(app string) []string {
-	c, _, err := Load(app)
-	if err != nil {
-		return []string{"default"}
-	}
-	return c.Profiles()
-}

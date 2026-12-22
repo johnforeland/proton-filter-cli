@@ -78,14 +78,6 @@ func (p *syncPlan) changes() []planChange {
 
 func filters(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "filter", "filters")) }
 
-func names(items []item) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = it.Name
-	}
-	return out
-}
-
 // details is a table with a column each for Create, Update and Delete, and
 // the filters under them; updates show how many lines differ.
 func (p *syncPlan) details() string {
@@ -184,15 +176,9 @@ func runSync(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	_ = src
 	toProton := dst == sideProton
 
-	set, err := loadSettings(common.account())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
-		return 1
-	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	set, dir, ok := loadContext(common, *filtersDir)
 	if !ok {
 		return 1
 	}
@@ -273,8 +259,7 @@ func runSync(args []string) int {
 	backup := backupDir(set, plan.dest())
 
 	if !*noConfirm {
-		if !d.interactive() {
-			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
+		if !canAsk("changed") {
 			return 1
 		}
 		var go_ bool
@@ -283,7 +268,7 @@ func runSync(args []string) int {
 			d.skipPause = true
 			return 0
 		}
-		if !unchanged(client, remote) {
+		if !unchanged(client, dir, both{local, remote, state}, []string{plan.dest()}) {
 			return 1
 		}
 	}
@@ -307,7 +292,8 @@ func runSync(args []string) int {
 		}
 		beforeState = protonState(remote)
 	}
-	if err := writeBackup(backup, set.BackupsKept, before, beforeState, chosen.event(common.account(), dir)); err != nil {
+	backup, err = writeBackup(backup, set.BackupsKept, before, beforeState, chosen.event(common.account(), dir))
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", plan.dest(), err)
 		return 1
 	}

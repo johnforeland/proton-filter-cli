@@ -45,7 +45,8 @@ func backedUp(dirs map[string]string) {
 	}
 }
 
-// writeBackups backs up each side in dirs, whole, before anything changes.
+// writeBackups backs up each side in dirs, whole, before anything changes,
+// and sets each side's folder in dirs to the one written.
 // It says what went wrong and returns false if one can't be written.
 func writeBackups(set config.Settings, dirs map[string]string, b both, events map[string]event) bool {
 	for side, dir := range dirs {
@@ -60,10 +61,12 @@ func writeBackups(set config.Settings, dirs map[string]string, b both, events ma
 		if side == sideProton {
 			state = protonState(b.remote)
 		}
-		if err := writeBackup(dir, set.BackupsKept, scripts, state, events[side]); err != nil {
+		written, err := writeBackup(dir, set.BackupsKept, scripts, state, events[side])
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", side, err)
 			return false
 		}
+		dirs[side] = written
 	}
 	return true
 }
@@ -151,6 +154,6 @@ func (p *syncPlan) warning() string {
 }
 
 // writeBackup saves a backup made now; see backup.Write.
-func writeBackup(dir string, kept int, scripts map[string]string, state *sieve.State, ev event) error {
+func writeBackup(dir string, kept int, scripts map[string]string, state *sieve.State, ev event) (string, error) {
 	return backup.Write(dir, kept, scripts, state, ev, d.now())
 }

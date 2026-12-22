@@ -99,8 +99,7 @@ func runUpdate(args []string) int {
 		return 0
 	}
 	if !*noConfirm {
-		if !d.interactive() {
-			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
+		if !canAsk("changed") {
 			return 1
 		}
 		i, _, ok := d.showScreen([]string{heading("Update"), "", rel.Tag + " replaces " + paths.Tilde(exe), ""}, []ui.Row{{Text: "Update"}, {Text: "Back"}})

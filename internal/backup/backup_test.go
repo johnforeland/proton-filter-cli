@@ -19,7 +19,7 @@ func TestWrite_SavesScriptsAndEventAndPrunes(t *testing.T) {
 			first = dir
 		}
 		ev := Event{Event: "sync", Side: "proton", Changes: []Change{NewChange("a", "update", "x", "y")}}
-		if err := Write(dir, 2, map[string]string{"a": "keep;", "../bad": "stop;"}, nil, ev, at); err != nil {
+		if _, err := Write(dir, 2, map[string]string{"a": "keep;", "../bad": "stop;"}, nil, ev, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestList_NewestFirstAndLoad(t *testing.T) {
 	for i, side := range []string{"proton", "local", "proton"} {
 		when := at.Add(time.Duration(i) * time.Hour)
 		ev := Event{Event: "sync", Side: side, Changes: []Change{NewChange("a", "update", "x", "y")}}
-		if err := Write(Dir(base, side, when), 5, map[string]string{"a": "keep;", "../odd": "stop;"}, nil, ev, when); err != nil {
+		if _, err := Write(Dir(base, side, when), 5, map[string]string{"a": "keep;", "../odd": "stop;"}, nil, ev, when); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,5 +83,45 @@ func TestList_NewestFirstAndLoad(t *testing.T) {
 	scripts, err := Load(got[0].Dir)
 	if err != nil || scripts["a"] != "keep;" || scripts["../odd"] != "stop;" || len(scripts) != 2 {
 		t.Errorf("Load = %q, %v; want a and ../odd back under their own names", scripts, err)
+	}
+}
+
+func TestWrite_LeavesOtherFoldersAlone(t *testing.T) {
+	base := t.TempDir()
+	others := []string{"1-my-project", "notes", "20260101T000000Z-old"}
+	for _, n := range others {
+		if err := os.MkdirAll(filepath.Join(base, "local", n), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 2 {
+		at := time.Date(2026, 1, 2, 3, 4, i, 0, time.UTC)
+		if _, err := Write(Dir(base, "local", at), 1, nil, nil, Event{}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range others {
+		if _, err := os.Stat(filepath.Join(base, "local", n)); err != nil {
+			t.Errorf("%s was removed: %v", n, err)
+		}
+	}
+}
+
+func TestWrite_SameSecondKeepsBoth(t *testing.T) {
+	base := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, script := range []string{"first", "second", "third", "fourth"} {
+		if _, err := Write(Dir(base, "local", at), 2, map[string]string{"a": script}, nil, Event{}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := List(base, "local")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("List = %+v, %v; want the two newest", got, err)
+	}
+	for i, want := range []string{"fourth", "third"} {
+		if b, _ := os.ReadFile(filepath.Join(got[i].Dir, "a.sieve")); string(b) != want {
+			t.Errorf("backup %d = %q, want %q", i, b, want)
+		}
 	}
 }

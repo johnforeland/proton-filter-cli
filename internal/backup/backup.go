@@ -5,6 +5,9 @@
 //	<backup folder>/<local|proton>/<utc time>/event.json
 //	<backup folder>/<local|proton>/<utc time>/filters.json
 //
+// A second backup made within the same second gets "-02" after the time, and
+// so on. Other folders there are left alone.
+//
 // The folder holds that side's filters from before the change, with their
 // status and order in filters.json, so copying a backup back keeps a disabled
 // filter disabled. event.json
@@ -13,13 +16,17 @@
 package backup
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
@@ -59,13 +66,60 @@ func Dir(backupDir, side string, at time.Time) string {
 	return filepath.Join(backupDir, side, at.UTC().Format(stamp))
 }
 
-// Write saves scripts (name → script), the state if there is one and the
-// event to dir, stamped with at, then removes the oldest backups beyond the
-// number kept.
-func Write(dir string, kept int, scripts map[string]string, state *sieve.State, ev Event, at time.Time) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+// Write saves scripts (name → script), the state if there is one and the event
+// in a new folder at dir, or beside it when dir already holds a backup,
+// stamped with at. It then
+// removes the oldest backups beyond the number kept, and returns the folder
+// written.
+func Write(dir string, kept int, scripts map[string]string, state *sieve.State, ev Event, at time.Time) (string, error) {
+	dir, err := create(dir)
+	if err != nil {
+		return "", err
 	}
+	if err := fill(dir, scripts, state, ev, at); err != nil {
+		return "", err
+	}
+	return dir, prune(filepath.Dir(dir), kept)
+}
+
+// create makes a folder that didn't exist before: dir, or else numbered after
+// the last backup of the same second (dir-02, dir-03…). A number freed by
+// pruning isn't used again, so names stay in the order they were made.
+func create(dir string) (string, error) {
+	parent, base := filepath.Dir(dir), filepath.Base(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return "", err
+	}
+	last := 0
+	for _, e := range entries {
+		if _, ok := stampTime(e.Name()); !ok {
+			continue
+		}
+		name, suffix, numbered := strings.Cut(e.Name(), "-")
+		switch {
+		case name != base:
+		case !numbered:
+			last = max(last, 1)
+		default:
+			n, _ := strconv.Atoi(suffix)
+			last = max(last, n)
+		}
+	}
+	if last >= 99 {
+		return "", fmt.Errorf("too many backups in one second in %s", parent)
+	}
+	if last > 0 {
+		dir = fmt.Sprintf("%s-%02d", dir, last+1)
+	}
+	return dir, os.Mkdir(dir, 0o700)
+}
+
+// fill writes the filters and event.json into the folder of one backup.
+func fill(dir string, scripts map[string]string, state *sieve.State, ev Event, at time.Time) error {
 	for name, script := range scripts {
 		file, err := sieve.FileName(name)
 		if err != nil {
@@ -92,19 +146,24 @@ func Write(dir string, kept int, scripts map[string]string, state *sieve.State, 
 		return err
 	}
 
-	entries, err := os.ReadDir(filepath.Dir(dir))
+	return nil
+}
+
+// prune removes the oldest backups in a side's folder, keeping at least one.
+func prune(sideDir string, kept int) error {
+	entries, err := os.ReadDir(sideDir)
 	if err != nil {
 		return err
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if _, ok := stampTime(e.Name()); ok && e.IsDir() {
 			names = append(names, e.Name())
 		}
 	}
 	slices.Sort(names)
 	for len(names) > max(kept, 1) {
-		if err := os.RemoveAll(filepath.Join(filepath.Dir(dir), names[0])); err != nil {
+		if err := os.RemoveAll(filepath.Join(sideDir, names[0])); err != nil {
 			return err
 		}
 		names = names[1:]
@@ -114,6 +173,17 @@ func Write(dir string, kept int, scripts map[string]string, state *sieve.State, 
 
 // stamp is the layout of a backup folder's name.
 const stamp = "20060102T150405Z"
+
+// stampTime reads the time from a backup folder's name; ok is false for any
+// other folder.
+func stampTime(name string) (at time.Time, ok bool) {
+	base, n, numbered := strings.Cut(name, "-")
+	if _, err := strconv.Atoi(n); numbered && (len(n) != 2 || err != nil) {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(stamp, base)
+	return at, err == nil
+}
 
 // Entry is one backup found on disk.
 type Entry struct {
@@ -137,8 +207,8 @@ func List(backupDir string, sides ...string) ([]Entry, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			at, err := time.Parse(stamp, e.Name())
-			if !e.IsDir() || err != nil {
+			at, ok := stampTime(e.Name())
+			if !e.IsDir() || !ok {
 				continue
 			}
 			ent := Entry{Side: side, Name: e.Name(), Dir: filepath.Join(backupDir, side, e.Name()), At: at}
@@ -148,7 +218,9 @@ func List(backupDir string, sides ...string) ([]Entry, error) {
 			out = append(out, ent)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b Entry) int { return b.At.Compare(a.At) })
+	slices.SortStableFunc(out, func(a, b Entry) int {
+		return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.Name, a.Name))
+	})
 	return out, nil
 }
 

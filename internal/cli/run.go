@@ -72,8 +72,7 @@ func runCmd(args []string) int {
 		return 0
 	}
 	if !*noConfirm {
-		if !d.interactive() {
-			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was run; pass --no-confirm to go ahead without asking")
+		if !canAsk("run") {
 			return 1
 		}
 		header := append([]string{heading("Confirm run"), runNotice(), ""}, list...)

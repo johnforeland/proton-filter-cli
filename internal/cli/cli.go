@@ -454,7 +454,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	}
 	usage := "[flags]"
 	switch c.path {
-	case "copy", "delete":
+	case "copy", "delete", "run":
 		usage = "[name...] [flags]"
 	case "rename":
 		usage = "[<old> <new>] [flags]"

@@ -40,10 +40,8 @@ func createColour(s string) string { return style().Create(s) }
 func updateColour(s string) string { return style().Update(s) }
 func deleteColour(s string) string { return style().Delete(s) }
 
-func plain(s string) string      { return ui.Plain(s) }
-func visibleLen(s string) int    { return ui.VisibleLen(s) }
-func termWidth() int             { return ui.TermWidth() }
-func fit(s string, n int) string { return ui.Fit(s, n) }
+func plain(s string) string { return ui.Plain(s) }
+func termWidth() int        { return ui.TermWidth() }
 
 // defaultShowGrid shows a grid on the terminal.
 func defaultShowGrid(header, cols []string, rows [][]ui.Cell, actions []ui.Row, at ui.GridPos) (ui.GridEvent, [][]ui.Cell, bool) {
@@ -134,23 +132,6 @@ func listRemote(client *api.Client) (map[string]api.Filter, bool) {
 // filterList is the filters of a listing, without their names as keys.
 func filterList(byName map[string]api.Filter) []api.Filter {
 	return slices.Collect(maps.Values(byName))
-}
-
-// unchanged lists Proton again, after the person has had time to read a
-// screen, and reports whether it is still what they were shown. When it isn't,
-// it says so and the command changes nothing.
-func unchanged(client *api.Client, shown map[string]api.Filter) bool {
-	now, ok := listRemote(client)
-	if !ok {
-		return false
-	}
-	same := maps.EqualFunc(shown, now, func(a, b api.Filter) bool {
-		return a.ID == b.ID && a.Status == b.Status && a.Priority == b.Priority && a.Sieve == b.Sieve
-	})
-	if !same {
-		fmt.Fprintln(os.Stderr, "error: filters changed on Proton, so nothing was changed")
-	}
-	return same
 }
 
 func reportErrors(result *syncer.Result) int {

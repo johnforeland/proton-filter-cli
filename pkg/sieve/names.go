@@ -16,7 +16,9 @@ func FileName(name string) (string, error) {
 	return name + ".sieve", nil
 }
 
-// Same reports whether two scripts are the same, ignoring space around them.
+// Same reports whether two scripts are the same, ignoring space around them
+// and whether lines end in LF or CRLF.
 func Same(a, b string) bool {
-	return strings.TrimSpace(a) == strings.TrimSpace(b)
+	norm := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return norm(a) == norm(b)
 }

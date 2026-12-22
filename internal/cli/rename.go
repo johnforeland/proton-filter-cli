@@ -71,15 +71,18 @@ func runRename(args []string) int {
 		return 0
 	}
 	if !*noConfirm {
-		if !d.interactive() {
-			fmt.Fprintln(os.Stderr, "error: not in a terminal, so nothing was changed; pass --no-confirm to go ahead without asking")
+		if !canAsk("changed") {
 			return 1
 		}
 		if !confirmChanges("Confirm rename", blocks, updateColour, "Rename now") {
 			d.skipPause = true
 			return 0
 		}
-		if !unchanged(client, b.remote) {
+		var sides []string
+		if local {
+			sides = []string{sideLocal}
+		}
+		if !unchanged(client, dir, b, sides) {
 			return 1
 		}
 	}

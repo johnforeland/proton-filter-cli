@@ -1,6 +1,7 @@
 package sieve
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,6 +18,21 @@ func WriteFile(dir, name, script string) error {
 		return err
 	}
 	return writeUnlinked(filepath.Join(dir, file), []byte(strings.TrimRight(script, "\n")+"\n"))
+}
+
+// CreateFile is WriteFile for a filter that has no file yet: it never
+// replaces one, such as one whose name differs only in capitals.
+func CreateFile(dir, name, script string) error {
+	file, err := FileName(name)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(strings.TrimRight(script, "\n") + "\n")
+	return errors.Join(err, f.Close())
 }
 
 // writeUnlinked writes a file unless it is a symbolic link.

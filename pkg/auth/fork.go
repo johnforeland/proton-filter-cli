@@ -40,7 +40,7 @@ var (
 )
 
 // ErrQRCodeExpired is returned when nobody approves the code in time.
-var ErrQRCodeExpired = errors.New("nobody approved the code in time; run 'login --qr' again for a new one")
+var ErrQRCodeExpired = errors.New("nobody approved the code in time; run 'login' again for a new one")
 
 // ShowCodeFunc shows the person the code to scan. It returns an error to give up.
 type ShowCodeFunc func(code string) error

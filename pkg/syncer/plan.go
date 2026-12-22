@@ -93,19 +93,22 @@ type LocalResult struct {
 	Errors                    []error
 }
 
-// ApplyToLocal makes the plan's changes in dir, creating it if needed. A
+// ApplyToLocal makes the plan's changes in dir, creating it if needed,
+// deletes first: on a file system that ignores case, renaming "spam" to "Spam"
+// would otherwise delete the new file. A create never overwrites a file. A
 // change that fails is recorded and the rest go on.
 func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	res := &LocalResult{}
-	write := func(it Item) error {
+	update := func(it Item) error {
 		if it.Status != "" && sieve.Same(it.Source, it.Dest) {
 			return nil // only its status changes, which filters.json holds
 		}
 		return sieve.WriteFile(dir, it.Name, it.Source)
 	}
+	create := func(it Item) error { return sieve.CreateFile(dir, it.Name, it.Source) }
 	run := func(items []Item, do func(Item) error, done *int) {
 		for _, it := range items {
 			if err := do(it); err != nil {
@@ -115,9 +118,9 @@ func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 			*done++
 		}
 	}
-	run(p.Creates, write, &res.Created)
-	run(p.Updates, write, &res.Updated)
 	run(p.Deletes, func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }, &res.Deleted)
+	run(p.Creates, create, &res.Created)
+	run(p.Updates, update, &res.Updated)
 	return res, nil
 }
 
