@@ -170,10 +170,14 @@ func runSync(args []string) int {
 	}
 
 	var base *syncer.Plan
+	var prepared *syncer.Result // the changes to Proton, as they will be made
 	if toProton {
 		spin("Checking scripts with Proton Mail…")
-		base, err = syncer.PlanToProton(local, client)
+		prepared, err = syncer.Prepare(local, filterList(remote), client, syncer.Options{Delete: true, AllowEmpty: true})
 		stopSpinner()
+		if err == nil {
+			base = prepared.Plan()
+		}
 	} else {
 		base, err = syncer.PlanToLocal(local, remote)
 	}
@@ -211,6 +215,9 @@ func runSync(args []string) int {
 			d.skipPause = true
 			return 0
 		}
+		if !unchanged(client, remote) {
+			return 1
+		}
 	}
 	if !want.create && !want.update && !want.delete {
 		fmt.Println("Nothing chosen, so nothing was changed.")
@@ -237,7 +244,7 @@ func runSync(args []string) int {
 
 	var exit int
 	if toProton {
-		exit = applyToProton(local, client, want)
+		exit = applyToProton(prepared.Only(want.create, want.update, want.delete), client)
 	} else {
 		exit = applyToLocal(plan, dir, want)
 	}
@@ -245,14 +252,10 @@ func runSync(args []string) int {
 	return exit
 }
 
-func applyToProton(local map[string]string, client syncer.FilterClient, want choices) int {
+func applyToProton(result *syncer.Result, client syncer.FilterClient) int {
 	spin("Changing filters on Proton Mail…")
-	result, err := syncer.Sync(local, client, syncer.Options{Delete: want.delete, NoCreate: !want.create, NoUpdate: !want.update, AllowEmpty: true})
+	syncer.Apply(result, client)
 	stopSpinner()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: sync failed: %v\n", err)
-		return 1
-	}
 	counts := map[syncer.Action]int{}
 	for _, c := range result.Changes {
 		if c.Err == nil {

@@ -37,8 +37,8 @@ var commands []command
 // printed before it runs.
 var menu = []menuItem{
 	{group: "sync"},
-	{label: "sync to proton", args: []string{"sync", "--from", "local", "--to", "proton"}, short: "Sync local filters to Proton"},
-	{label: "sync local", args: []string{"sync", "--from", "proton", "--to", "local"}, short: "Sync local filters with Proton"},
+	{label: "sync to proton", args: []string{"sync", "--from", "local", "--to", "proton"}, short: "Make Proton match local filters"},
+	{label: "sync local", args: []string{"sync", "--from", "proton", "--to", "local"}, short: "Make local filters match Proton"},
 	{},
 	{group: "manage"},
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
@@ -328,6 +328,8 @@ func movedTo(args []string) string {
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			return rest
 		}
+	case "restore":
+		return "backup"
 	case "fetch":
 		return "copy --from proton --to local " + rest
 	case "sync":

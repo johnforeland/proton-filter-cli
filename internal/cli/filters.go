@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -124,6 +126,28 @@ func listRemote(client *api.Client) (map[string]api.Filter, bool) {
 		byName[f.Name] = f
 	}
 	return byName, true
+}
+
+// filterList is the filters of a listing, without their names as keys.
+func filterList(byName map[string]api.Filter) []api.Filter {
+	return slices.Collect(maps.Values(byName))
+}
+
+// unchanged lists Proton again, after the person has had time to read a
+// screen, and reports whether it is still what they were shown. When it isn't,
+// it says so and the command changes nothing.
+func unchanged(client *api.Client, shown map[string]api.Filter) bool {
+	now, ok := listRemote(client)
+	if !ok {
+		return false
+	}
+	same := maps.EqualFunc(shown, now, func(a, b api.Filter) bool {
+		return a.ID == b.ID && a.Status == b.Status && a.Sieve == b.Sieve
+	})
+	if !same {
+		fmt.Fprintln(os.Stderr, "error: filters changed on Proton, so nothing was changed")
+	}
+	return same
 }
 
 func reportErrors(result *syncer.Result) int {
