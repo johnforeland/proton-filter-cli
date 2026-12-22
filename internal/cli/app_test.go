@@ -33,6 +33,8 @@ type fakeAPI struct {
 	empty bool
 	// disabled serves the filter switched off.
 	disabled bool
+	// failRevoke makes signing out fail.
+	failRevoke bool
 }
 
 func (f *fakeAPI) mutations() []string {
@@ -76,6 +78,14 @@ func setup(t *testing.T, f *fakeAPI) {
 	mux.HandleFunc("POST /auth/v4/info", func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("the command tried to log in")
 		w.WriteHeader(http.StatusUnprocessableEntity)
+	})
+	mux.HandleFunc("DELETE /auth/v4", func(w http.ResponseWriter, r *http.Request) {
+		f.calls = append(f.calls, "revoke "+r.Header.Get("x-pm-uid")+" "+r.Header.Get("Authorization"))
+		if f.failRevoke {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"Code":1000}`))
 	})
 	mux.HandleFunc("/mail/v4/filters", func(w http.ResponseWriter, r *http.Request) {
 		if f.rejectAccess != "" && r.Header.Get("Authorization") == "Bearer "+f.rejectAccess {

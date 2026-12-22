@@ -30,7 +30,7 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
+		for _, name := range []string{"login", "logout", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
@@ -137,7 +137,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "update", "profile", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "logout", "settings", "init", "update", "profile", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}

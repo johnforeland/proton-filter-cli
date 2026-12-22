@@ -160,3 +160,27 @@ func TestFile_RefusesOpenPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStore_Delete(t *testing.T) {
+	for name, store := range stores(t) {
+		t.Run(name, func(t *testing.T) {
+			if err := store.Delete("default"); err != nil {
+				t.Errorf("deleting nothing: %v", err)
+			}
+			for _, profile := range []string{"default", "test"} {
+				if err := store.Save(profile, &Credentials{UID: "u", RefreshToken: profile}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.Delete("default"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := store.Load("default"); got != nil || err != nil {
+				t.Errorf("default = %+v, %v; want nothing", got, err)
+			}
+			if got, err := store.Load("test"); err != nil || got == nil || got.RefreshToken != "test" {
+				t.Errorf("test = %+v, %v; want it kept", got, err)
+			}
+		})
+	}
+}

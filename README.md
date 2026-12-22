@@ -60,6 +60,7 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | Command | Description |
 |---|---|
 | `login` | Sign in with a QR code, or with `--password` |
+| `logout` | End the session on Proton and delete it from this machine |
 | `lint` | Check local filters offline |
 | `list` | Compare the filters on Proton with local ones |
 | `copy` | Copy chosen filters between local files and Proton |
@@ -105,7 +106,7 @@ Proton supports these extensions: `fileinto`, `imap4flags`, `environment`, `vari
 
 ## Security
 
-Proton has no scoped API tokens, so any session can reach the whole account. This tool limits what it does instead: its API client only touches filters, your password is never stored, the saved refresh token is replaced on every use, and credentials are never printed. Refresh tokens are stored in your OS Keychain, and any program running as you can read the keyring. Revoke the session any time under [Security settings](https://account.proton.me/u/0/mail/security).
+Proton has no scoped API tokens, so any session can reach the whole account. This tool limits what it does instead: its API client only touches filters, your password is never stored, the saved refresh token is replaced on every use, and credentials are never printed. Refresh tokens are stored in your OS Keychain, and any program running as you can read the keyring. `logout` ends a profile's session; you can also revoke it any time under [Security settings](https://account.proton.me/u/0/mail/security).
 
 The install script and `update` check downloads against the release's checksums. Set `PROTON_FILTER_VERIFY=1` when installing to also verify the checksums file's signature with `gh attestation verify`.
 
