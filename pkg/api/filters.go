@@ -15,6 +15,8 @@ const (
 	SieveVersion2 = 2
 	// StatusEnabled marks a filter as active.
 	StatusEnabled = 1
+	// StatusDisabled marks a filter as switched off.
+	StatusDisabled = 0
 )
 
 // Filter represents a single Proton Mail sieve filter as returned by the API.
@@ -82,9 +84,15 @@ func cleanText(s string, multiline bool) string {
 
 // CreateFilter creates a new enabled sieve filter with the given name and script.
 func (c *Client) CreateFilter(name, sieve string) (*Filter, error) {
+	return c.CreateFilterWithStatus(name, sieve, StatusEnabled)
+}
+
+// CreateFilterWithStatus is CreateFilter for a filter that starts enabled or
+// disabled, so a disabled one is never briefly active.
+func (c *Client) CreateFilterWithStatus(name, sieve string, status int) (*Filter, error) {
 	body := filterWriteRequest{
 		Name:    name,
-		Status:  StatusEnabled,
+		Status:  status,
 		Version: SieveVersion2,
 		Sieve:   sieve,
 	}
@@ -127,6 +135,39 @@ func (c *Client) DeleteFilter(id string) error {
 	}
 	if err := readResponse(resp, nil); err != nil {
 		return fmt.Errorf("delete filter %q: %w", id, err)
+	}
+	return nil
+}
+
+// SetFilterEnabled switches a filter on or off.
+func (c *Client) SetFilterEnabled(id string, enabled bool) error {
+	action := "disable"
+	if enabled {
+		action = "enable"
+	}
+	resp, err := c.do(http.MethodPut, "/mail/v4/filters/"+url.PathEscape(id)+"/"+action, nil)
+	if err == nil {
+		err = readResponse(resp, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("%s filter %q: %w", action, id, err)
+	}
+	return nil
+}
+
+// orderRequest is the body for PUT /mail/v4/filters/order.
+type orderRequest struct {
+	FilterIDs []string `json:"FilterIDs"`
+}
+
+// SetFilterOrder makes the filters run in the order of ids.
+func (c *Client) SetFilterOrder(ids []string) error {
+	resp, err := c.do(http.MethodPut, "/mail/v4/filters/order", orderRequest{FilterIDs: ids})
+	if err == nil {
+		err = readResponse(resp, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("order filters: %w", err)
 	}
 	return nil
 }

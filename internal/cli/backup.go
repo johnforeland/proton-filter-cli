@@ -7,6 +7,7 @@ import (
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
 
 	"github.com/johnforeland/proton-filter-cli/internal/config"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/backup"
 )
@@ -55,7 +56,11 @@ func writeBackups(set config.Settings, dirs map[string]string, b both, events ma
 				scripts[n] = f.Sieve
 			}
 		}
-		if err := writeBackup(dir, set.BackupsKept, scripts, events[side]); err != nil {
+		state := b.state
+		if side == sideProton {
+			state = protonState(b.remote)
+		}
+		if err := writeBackup(dir, set.BackupsKept, scripts, state, events[side]); err != nil {
 			fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", side, err)
 			return false
 		}
@@ -73,7 +78,7 @@ func copyEvents(b both, plan copyPlan, profile, dir string) map[string]event {
 			if b.inRemote(n) {
 				action, old = "update", b.remote[n].Sieve
 			}
-			ev.Changes = append(ev.Changes, newChange(n, action, b.local[n], old))
+			ev.Changes = append(ev.Changes, b.withStatus(newChange(n, action, b.local[n], old), sideProton))
 		}
 		events[sideProton] = ev
 	}
@@ -84,7 +89,7 @@ func copyEvents(b both, plan copyPlan, profile, dir string) map[string]event {
 			if b.inLocal(n) {
 				action, old = "update", b.local[n]
 			}
-			ev.Changes = append(ev.Changes, newChange(n, action, old, b.remote[n].Sieve))
+			ev.Changes = append(ev.Changes, b.withStatus(newChange(n, action, old, b.remote[n].Sieve), sideLocal))
 		}
 		events[sideLocal] = ev
 	}
@@ -117,21 +122,17 @@ func (p *syncPlan) event(profile, dir string) event {
 	if p.toProton {
 		from, to = sideLocal, sideProton
 	}
-	ev := event{Event: "sync", Profile: profile, Side: to, From: from, To: to, FiltersDir: dir}
+	ev := event{Event: "sync", Profile: profile, Side: to, From: from, To: to, FiltersDir: dir, Order: p.Order}
 	// Diffs are always local against Proton, as everywhere else.
-	scripts := func(it item) (local, remote string) {
-		if p.toProton {
-			return it.Source, it.Dest
-		}
-		return it.Dest, it.Source
-	}
 	for _, group := range []struct {
 		action string
 		items  []item
 	}{{"create", p.Creates}, {"update", p.Updates}, {"delete", p.Deletes}} {
 		for _, it := range group.items {
-			local, remote := scripts(it)
-			ev.Changes = append(ev.Changes, newChange(it.Name, group.action, local, remote))
+			local, remote := p.sides(it)
+			c := newChange(it.Name, group.action, local, remote)
+			c.Status = it.Status
+			ev.Changes = append(ev.Changes, c)
 		}
 	}
 	return ev
@@ -150,6 +151,6 @@ func (p *syncPlan) warning() string {
 }
 
 // writeBackup saves a backup made now; see backup.Write.
-func writeBackup(dir string, kept int, scripts map[string]string, ev event) error {
-	return backup.Write(dir, kept, scripts, ev, d.now())
+func writeBackup(dir string, kept int, scripts map[string]string, state *sieve.State, ev event) error {
+	return backup.Write(dir, kept, scripts, state, ev, d.now())
 }

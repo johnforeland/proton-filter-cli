@@ -14,7 +14,7 @@ func TestApplyToLocal_DoesNotWriteThroughLinks(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, "a.sieve")); err != nil {
 		t.Skip(err)
 	}
-	res, err := ApplyToLocal(dir, &Plan{Updates: []Item{{"a", "new;", "mine"}}, Creates: []Item{{"b", "keep;", ""}}})
+	res, err := ApplyToLocal(dir, &Plan{Updates: []Item{{Name: "a", Source: "new;", Dest: "mine"}}, Creates: []Item{{Name: "b", Source: "keep;"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

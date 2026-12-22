@@ -7,7 +7,7 @@
 
 Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them in either direction.
 
-<img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, the delete is unticked, and the sync is confirmed" />
+<img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, one diff is viewed, a dry run verifies them, and the sync is confirmed" />
 
 - One `.sieve` file per filter; the file name is the filter's name.
 - Every change is shown and asked about first, and each side is backed up before it changes.
@@ -65,6 +65,7 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `list` | Compare the filters on Proton with local ones |
 | `copy` | Copy chosen filters between local files and Proton |
 | `delete` | Delete chosen filters locally, on Proton, or both |
+| `rename` | Rename a filter locally and on Proton |
 | `run` | Run filters on Proton on every email in every existing folder |
 | `backup` | Show the backups of each side; choose one to open its folder |
 | `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
@@ -74,11 +75,30 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 <img src="docs/demo-run.gif" width="800" alt="proton-filter run: All filters is ticked and the run on every email in every existing folder is confirmed" />
 
+## Status and order
+
+A `filters.json` beside the `.sieve` files holds which filters are disabled and the order they run in:
+
+```json
+{
+  "order": ["vip-sender", "newsletters"],
+  "disabled": ["newsletters"]
+}
+```
+
+- `sync --to local` writes it.
+- `sync --to proton` enables, disables and orders filters as it says. Filters not in `order` go last. Without the file, status and order are left alone.
+- `copy` carries a filter's status, not the order.
+
+## Drift
+
+`list --exit-code` and `sync --dry-run --exit-code` exit with 0 when the sides match, 2 when they differ and 1 on an error. `--diff` prints the differences.
+
 ## Backups
 
-`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want. Default is 10 backups stored.
+`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want, with `filters.json` to keep their status and order. Default is 10 backups stored.
 
-`copy` and `sync` read linked `.sieve` files, but don't write through a symbolic link.
+`copy` and `sync` read linked `.sieve` and `filters.json` files, but don't write through a symbolic link.
 
 ## Profiles and settings
 

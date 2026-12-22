@@ -34,8 +34,12 @@ func runCheck(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: no .sieve files in %s\n", paths.Tilde(dir))
 		return 1
 	}
-	if !checkScripts(dir, local) {
+	state, ok := loadState(dir)
+	if !ok || !checkScripts(dir, local) {
 		return 1
+	}
+	if unknown := state.Unknown(local); len(unknown) > 0 {
+		fmt.Fprintf(os.Stderr, "note: %s names filters with no .sieve file: %s\n", sieve.StateFile, safetext.Visible(strings.Join(unknown, ", ")))
 	}
 	fmt.Printf("%d %s OK\n", len(local), plural(len(local), "filter", "filters"))
 	return 0

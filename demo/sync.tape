@@ -26,6 +26,21 @@ Sleep 800ms
 Enter
 Sleep 4s
 
+# View the changes: open one diff, then back
+Down@500ms 5
+Sleep 600ms
+Enter
+Sleep 2s
+Down@500ms 3
+Enter
+Sleep 4s
+Enter
+Sleep 1s
+Down@200ms 4
+Sleep 600ms
+Enter
+Sleep 2s
+
 # Verify with a dry-run, then sync
 Down@500ms 4
 Sleep 600ms

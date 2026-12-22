@@ -16,9 +16,13 @@ func WriteFile(dir, name, script string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, file)
+	return writeUnlinked(filepath.Join(dir, file), []byte(strings.TrimRight(script, "\n")+"\n"))
+}
+
+// writeUnlinked writes a file unless it is a symbolic link.
+func writeUnlinked(path string, data []byte) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a link, so it wasn't written", path)
 	}
-	return os.WriteFile(path, []byte(strings.TrimRight(script, "\n")+"\n"), 0o644)
+	return os.WriteFile(path, data, 0o644)
 }

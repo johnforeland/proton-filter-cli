@@ -39,3 +39,19 @@ func TestWriteFile_RefusesLinks(t *testing.T) {
 		t.Error("a file was made through a link")
 	}
 }
+
+func TestStateSave_Link(t *testing.T) {
+	dir, target := t.TempDir(), filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, StateFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&State{Order: []string{"a"}}).Save(dir); err == nil {
+		t.Error("wrote through a link")
+	}
+	if got, _ := os.ReadFile(target); string(got) != "keep" {
+		t.Errorf("target = %q", got)
+	}
+}
