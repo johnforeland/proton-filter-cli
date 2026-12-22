@@ -92,14 +92,20 @@ type apiError struct {
 	Error string `json:"Error"`
 }
 
+// maxResponse caps a response's size; the filter list holds every script.
+const maxResponse = 16 << 20
+
 // readResponse decodes the HTTP response body into out (may be nil to discard).
 // Returns an error for non-2xx status codes or non-1000 API codes.
 func readResponse(resp *http.Response, out interface{}) error {
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // cap at 1 MiB
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return fmt.Errorf("read response body: %w", err)
+	}
+	if len(data) > maxResponse {
+		return fmt.Errorf("response too large (over %d MiB)", maxResponse>>20)
 	}
 
 	var base apiError

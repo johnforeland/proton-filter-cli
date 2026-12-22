@@ -2,9 +2,11 @@ package backup
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,5 +125,37 @@ func TestWrite_SameSecondKeepsBoth(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(got[i].Dir, "a.sieve")); string(b) != want {
 			t.Errorf("backup %d = %q, want %q", i, b, want)
 		}
+	}
+}
+
+// Names that differ only in case are one file on macOS and Windows.
+func TestWrite_NamesDifferingInCaseAreAllKept(t *testing.T) {
+	base := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	scripts := map[string]string{"Spam": "keep;", "spam": "stop;", "spam~2": "discard;"}
+	dir, err := Write(Dir(base, "proton", at), 5, scripts, nil, Event{}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ev Event
+	data, _ := os.ReadFile(filepath.Join(dir, "event.json"))
+	if err := json.Unmarshal(data, &ev); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.sieve"))
+	got := map[string]string{}
+	folded := map[string]bool{}
+	for _, f := range files {
+		file := filepath.Base(f)
+		folded[strings.ToLower(file)] = true
+		name, renamed := ev.Files[file]
+		if !renamed {
+			name = strings.TrimSuffix(file, ".sieve")
+		}
+		b, _ := os.ReadFile(f)
+		got[name] = string(b)
+	}
+	if !maps.Equal(got, scripts) || len(folded) != len(scripts) {
+		t.Errorf("backup holds %q in %v, want %q", got, files, scripts)
 	}
 }

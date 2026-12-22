@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -52,6 +53,9 @@ type Event struct {
 	FiltersDir string   `json:"filters_dir"`
 	Changes    []Change `json:"changes"`
 	Order      []string `json:"order,omitempty"` // the new order, if it changes
+	// Files maps a .sieve file of the backup to its filter's name, where they
+	// differ because another filter already had the file name.
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // NewChange records one change; local and remote are the scripts on each
@@ -120,13 +124,19 @@ func create(dir string) (string, error) {
 
 // fill writes the filters and event.json into the folder of one backup.
 func fill(dir string, scripts map[string]string, state *sieve.State, ev Event, at time.Time) error {
-	for name, script := range scripts {
-		file, err := sieve.FileName(name)
+	// Names that differ only in case are one file on some systems, and a
+	// backup may be copied to one, so no two files differ only in case.
+	taken := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(scripts)) {
+		file, err := writeNew(dir, name, scripts[name], taken)
 		if err != nil {
-			file = url.PathEscape(name) + ".sieve"
-		}
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
 			return err
+		}
+		if plain, err := sieve.FileName(name); err == nil && file != plain {
+			if ev.Files == nil {
+				ev.Files = map[string]string{}
+			}
+			ev.Files[file] = name
 		}
 	}
 	if state != nil {
@@ -147,6 +157,34 @@ func fill(dir string, scripts map[string]string, state *sieve.State, ev Event, a
 	}
 
 	return nil
+}
+
+// writeNew writes one filter's script to a file of its own in dir, numbered
+// "~2" and on when the name is taken, and returns the file's name.
+func writeNew(dir, name, script string, taken map[string]bool) (string, error) {
+	base := name
+	if _, err := sieve.FileName(name); err != nil {
+		base = url.PathEscape(name)
+	}
+	for n := 1; ; n++ {
+		file := base + ".sieve"
+		if n > 1 {
+			file = fmt.Sprintf("%s~%d.sieve", base, n)
+		}
+		if taken[strings.ToLower(file)] {
+			continue
+		}
+		taken[strings.ToLower(file)] = true
+		f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.WriteString(script)
+		return file, errors.Join(err, f.Close())
+	}
 }
 
 // prune removes the oldest backups in a side's folder, keeping at least one.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -470,5 +471,21 @@ func TestCleanText_DirectionOverrides(t *testing.T) {
 	}
 	if got := cleanText("a\u202eb", true); got != "a\u202eb" {
 		t.Errorf("script = %q; it must stay as Proton has it", got)
+	}
+}
+
+func TestListFilters_LargeResponse(t *testing.T) {
+	for size, ok := range map[int]bool{2 << 20: true, maxResponse: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"Code":1000,"Filters":[{"ID":"1","Name":"big","Sieve":"%s"}]}`, strings.Repeat("a", size))
+		}))
+		got, err := New(srv.URL, "uid", "access", nil).ListFilters()
+		srv.Close()
+		switch {
+		case ok && (err != nil || len(got) != 1 || len(got[0].Sieve) != size):
+			t.Errorf("%d bytes: %d filters, %v", size, len(got), err)
+		case !ok && (err == nil || !strings.Contains(err.Error(), "too large")):
+			t.Errorf("%d bytes: err = %v, want too large", size, err)
+		}
 	}
 }

@@ -138,7 +138,7 @@ func runList(args []string) int {
 		exit = 2
 	}
 
-	if !d.interactive() || *exitCode {
+	if !d.interactive() || *exitCode || *showDiffs {
 		var rows [][]string
 		for _, l := range lines {
 			rows = append(rows, []string{l.name, l.status, l.state, l.diff})
