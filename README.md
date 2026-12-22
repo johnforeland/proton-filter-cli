@@ -10,7 +10,7 @@ Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.r
 <img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, one diff is viewed, a dry run verifies them, and the sync is confirmed" />
 
 - One `.sieve` file per filter
-- Safe deployment with automatic backups before
+- Safe deployment with automatic backups before any change
 - Filters are linted before anything is sent
 - Sign in with a QR code and only keeping a refresh token, safely stored in system keyring.
 
