@@ -3,11 +3,11 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
-	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 )
 
 type deletePlan struct{ local, proton []string }
@@ -57,6 +57,17 @@ func (p deletePlan) sides() []string {
 		s = append(s, sideProton)
 	}
 	return s
+}
+
+// blocks describes the plan, one block per group; verb is "Delete" or
+// "Deleted".
+func (p deletePlan) blocks(verb string) []block {
+	var out []block
+	for _, g := range p.groups() {
+		f := plural(len(g.names), "filter", "filters")
+		out = append(out, block{verb + " the following " + f + " " + g.where + ":", g.names})
+	}
+	return out
 }
 
 func runDelete(args []string) int {
@@ -112,12 +123,7 @@ func runDelete(args []string) int {
 		return 0
 	}
 
-	var blocks, finished []block
-	for _, g := range plan.groups() {
-		f := plural(len(g.names), "filter", "filters")
-		blocks = append(blocks, block{"Delete the following " + f + " " + g.where + ":", g.names})
-		finished = append(finished, block{"Deleted the following " + f + " " + g.where + ":", g.names})
-	}
+	blocks := plan.blocks("Delete")
 	dirs := backups(set, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Delete") + dim("  (dry run, nothing changed)"))
@@ -133,39 +139,45 @@ func runDelete(args []string) int {
 			d.skipPause = true
 			return 0
 		}
+		if !unchanged(client, dir, b, plan.sides()) {
+			return 1
+		}
 	}
-	if !unchanged(client, dir, b, plan.sides()) || !writeBackups(set, dirs, b, deleteEvents(b, plan, common.account(), dir)) {
+	if !writeBackups(set, dirs, b, deleteEvents(b, plan, common.account(), dir)) {
 		return 1
 	}
 
-	var errs []error
-	if len(plan.local) > 0 {
-		res, err := syncer.ApplyToLocal(dir, deletions(plan.local))
-		if err != nil {
-			errs = append(errs, err)
-		} else {
-			errs = append(errs, res.Errors...)
+	var deleted deletePlan
+	for _, n := range plan.local {
+		if err := os.Remove(filepath.Join(dir, n+".sieve")); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			continue
+		}
+		deleted.local = append(deleted.local, n)
+	}
+	exit := 0
+	if b.state != nil {
+		next := b.state.Clone()
+		for _, n := range deleted.local {
+			next.Remove(n)
+		}
+		if _, err := saveState(dir, b.state, next); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			exit = 1
 		}
 	}
-	if len(plan.proton) > 0 {
-		errs = append(errs, syncer.ApplyToProton(deletions(plan.proton), b.remote, client).Errors...)
+	for _, n := range plan.proton {
+		if err := client.DeleteFilter(b.remote[n].ID); err != nil {
+			fmt.Fprintf(os.Stderr, "error: deleting %q from Proton Mail: %v\n", n, err)
+			continue
+		}
+		deleted.proton = append(deleted.proton, n)
 	}
-	exit := reportErrors(errs)
-	if exit == 0 {
-		done(finished, deleteColour, dirs)
-	} else {
-		backedUp(dirs)
+	done(deleted.blocks("Deleted"), deleteColour, dirs)
+	if len(deleted.local) < len(plan.local) || len(deleted.proton) < len(plan.proton) {
+		return 1
 	}
 	return exit
-}
-
-// deletions is the plan that deletes the named filters from one side.
-func deletions(names []string) *syncer.Plan {
-	p := &syncer.Plan{}
-	for _, n := range names {
-		p.Deletes = append(p.Deletes, syncer.Item{Name: n})
-	}
-	return p
 }
 
 // pickDelete shows the Local / Proton / Both grid. only limits the choice to

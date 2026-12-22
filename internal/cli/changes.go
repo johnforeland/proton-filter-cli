@@ -12,7 +12,7 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 )
 
-// What sync, copy and delete share.
+// What sync, copy, delete and rename share.
 
 // loadContext reads the profile's settings and finds the filters folder.
 func loadContext(common *commonFlags, filtersDir string) (config.Settings, string, bool) {
@@ -35,31 +35,34 @@ func canAsk(done string) bool {
 	return false
 }
 
-// unchanged reads the sides about to change again, and reports whether they
-// are still as they were listed, so that what was approved is what happens
-// and the backup holds what is replaced.
+// unchanged reads Proton again, and the local files when they are about to
+// change, after the person has had time to read a screen. When either isn't
+// what was listed, it says so and the command changes nothing.
 func unchanged(client *api.Client, dir string, was both, sides []string) bool {
-	for _, side := range sides {
-		name, same := "local", false
-		if side == sideProton {
-			now, ok := listRemote(client)
-			if !ok {
-				return false
-			}
-			name, same = "Proton", maps.EqualFunc(was.remote, now, func(a, b api.Filter) bool {
-				return a.ID == b.ID && a.Status == b.Status && a.Sieve == b.Sieve
-			})
-		} else {
-			now, ok := loadLocal(dir, true)
-			if !ok {
-				return false
-			}
-			same = maps.Equal(was.local, now)
-		}
-		if !same {
-			fmt.Fprintf(os.Stderr, "error: the %s filters changed since they were listed, so nothing was changed; run the command again\n", name)
-			return false
-		}
+	now, ok := listRemote(client)
+	if !ok {
+		return false
+	}
+	if !maps.EqualFunc(was.remote, now, func(a, b api.Filter) bool {
+		return a.ID == b.ID && a.Status == b.Status && a.Priority == b.Priority && a.Sieve == b.Sieve
+	}) {
+		fmt.Fprintln(os.Stderr, "error: filters changed on Proton, so nothing was changed")
+		return false
+	}
+	if !slices.Contains(sides, sideLocal) {
+		return true
+	}
+	local, ok := loadLocal(dir, true)
+	if !ok {
+		return false
+	}
+	state, ok := loadState(dir)
+	if !ok {
+		return false
+	}
+	if !maps.Equal(was.local, local) || !state.Equal(was.state) {
+		fmt.Fprintln(os.Stderr, "error: local filters changed, so nothing was changed")
+		return false
 	}
 	return true
 }
@@ -112,10 +115,13 @@ func confirmChanges(title string, blocks []block, colour func(string) string, st
 }
 
 // done prints the blocks of what was done, then where each side's old
-// filters went.
+// filters went. After a failure the blocks hold only what worked, so the
+// backups are named even when nothing did.
 func done(blocks []block, colour func(string) string, dirs map[string]string) {
-	fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
-	fmt.Println()
+	if len(blocks) > 0 {
+		fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
+		fmt.Println()
+	}
 	backedUp(dirs)
 }
 

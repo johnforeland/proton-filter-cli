@@ -1,13 +1,11 @@
 package syncer
 
 import (
-	"errors"
-	"fmt"
+	"cmp"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -17,21 +15,32 @@ import (
 // copied, Dest the one it replaces.
 type Item struct {
 	Name, Source, Dest string
+	// Status is StatusEnable or StatusDisable when the change switches the
+	// filter on or off, or creates it switched off.
+	Status string
 }
+
+// The ways a change switches a filter.
+const (
+	StatusEnable  = "enable"
+	StatusDisable = "disable"
+)
 
 // Plan is what a sync in one direction would do, whichever side changes.
 type Plan struct {
 	Creates, Updates, Deletes []Item
+	// Order is the order the changed side gets, or nil when it stays.
+	Order []string
 }
 
 // Empty reports whether the plan changes nothing.
 func (p *Plan) Empty() bool {
-	return len(p.Creates)+len(p.Updates)+len(p.Deletes) == 0
+	return len(p.Creates)+len(p.Updates)+len(p.Deletes) == 0 && p.Order == nil
 }
 
 // Only is the plan with the kinds of change that aren't wanted left out.
 func (p *Plan) Only(create, update, del bool) *Plan {
-	q := &Plan{}
+	q := &Plan{Order: p.Order}
 	if create {
 		q.Creates = p.Creates
 	}
@@ -51,19 +60,7 @@ func PlanToProton(local map[string]string, client FilterClient) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{}
-	for _, c := range result.Changes {
-		it := Item{c.Name, c.Local, c.Remote}
-		switch c.Action {
-		case ActionCreate:
-			p.Creates = append(p.Creates, it)
-		case ActionUpdate:
-			p.Updates = append(p.Updates, it)
-		case ActionDelete:
-			p.Deletes = append(p.Deletes, it)
-		}
-	}
-	return p, nil
+	return result.Plan(), nil
 }
 
 // PlanToLocal plans changing the local files to match Proton. It fails if a
@@ -77,87 +74,118 @@ func PlanToLocal(local map[string]string, remote map[string]api.Filter) (*Plan, 
 		script, exists := local[n]
 		switch {
 		case !exists:
-			p.Creates = append(p.Creates, Item{n, remote[n].Sieve, ""})
+			p.Creates = append(p.Creates, Item{Name: n, Source: remote[n].Sieve})
 		case !sieve.Same(script, remote[n].Sieve):
-			p.Updates = append(p.Updates, Item{n, remote[n].Sieve, script})
+			p.Updates = append(p.Updates, Item{Name: n, Source: remote[n].Sieve, Dest: script})
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(local)) {
 		if _, ok := remote[n]; !ok {
-			p.Deletes = append(p.Deletes, Item{n, "", local[n]})
+			p.Deletes = append(p.Deletes, Item{Name: n, Dest: local[n]})
 		}
 	}
 	return p, nil
 }
 
-// ApplyResult counts what ApplyToProton or ApplyToLocal did, and what went
-// wrong.
-type ApplyResult struct {
+// LocalResult counts what ApplyToLocal did, and what went wrong.
+type LocalResult struct {
 	Created, Updated, Deleted int
 	Errors                    []error
 }
 
-// LocalResult is the old name of ApplyResult.
-type LocalResult = ApplyResult
-
-// run makes one kind of change to each item. A change that fails is recorded
-// and the rest go on.
-func (r *ApplyResult) run(action Action, items []Item, do func(Item) error, done *int) {
-	for _, it := range items {
-		if err := do(it); err != nil {
-			r.Errors = append(r.Errors, fmt.Errorf("%s %q: %w", action, it.Name, err))
-			continue
-		}
-		*done++
-	}
-}
-
-// ApplyToProton makes exactly the plan's changes on Proton, deletes first.
-// remote is the listing the plan was made from: it gives each filter's ID and
-// status. Nothing is listed or planned again, so check the scripts first
-// (PlanToProton does).
-func ApplyToProton(p *Plan, remote map[string]api.Filter, client FilterClient) *ApplyResult {
-	res := &ApplyResult{}
-	do := func(action Action) func(Item) error {
-		return func(it Item) error {
-			f, exists := remote[it.Name]
-			if !exists && action != ActionCreate {
-				return errors.New("no such filter on the server")
-			}
-			return apply(&Change{Action: action, Name: it.Name, ID: f.ID}, it.Source, f, client)
-		}
-	}
-	res.run(ActionDelete, p.Deletes, do(ActionDelete), &res.Deleted)
-	res.run(ActionCreate, p.Creates, do(ActionCreate), &res.Created)
-	res.run(ActionUpdate, p.Updates, do(ActionUpdate), &res.Updated)
-	return res
-}
-
 // ApplyToLocal makes the plan's changes in dir, creating it if needed,
 // deletes first: on a file system that ignores case, renaming "spam" to "Spam"
-// would otherwise delete the new file. A create never overwrites a file.
-func ApplyToLocal(dir string, p *Plan) (*ApplyResult, error) {
+// would otherwise delete the new file. A create never overwrites a file. A
+// change that fails is recorded and the rest go on.
+func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	res := &ApplyResult{}
-	write := func(flag int) func(Item) error {
-		return func(it Item) error {
-			file, err := sieve.FileName(it.Name)
-			if err != nil {
-				return err
+	res := &LocalResult{}
+	update := func(it Item) error {
+		if it.Status != "" && sieve.Same(it.Source, it.Dest) {
+			return nil // only its status changes, which filters.json holds
+		}
+		return sieve.WriteFile(dir, it.Name, it.Source)
+	}
+	create := func(it Item) error { return sieve.CreateFile(dir, it.Name, it.Source) }
+	run := func(items []Item, do func(Item) error, done *int) {
+		for _, it := range items {
+			if err := do(it); err != nil {
+				res.Errors = append(res.Errors, err)
+				continue
 			}
-			f, err := os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|flag, 0o644)
-			if err != nil {
-				return err
-			}
-			_, err = f.WriteString(strings.TrimRight(it.Source, "\n") + "\n")
-			return errors.Join(err, f.Close())
+			*done++
 		}
 	}
-	remove := func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }
-	res.run(ActionDelete, p.Deletes, remove, &res.Deleted)
-	res.run(ActionCreate, p.Creates, write(os.O_EXCL), &res.Created)
-	res.run(ActionUpdate, p.Updates, write(os.O_TRUNC), &res.Updated)
+	run(p.Deletes, func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }, &res.Deleted)
+	run(p.Creates, create, &res.Created)
+	run(p.Updates, update, &res.Updated)
 	return res, nil
+}
+
+// PlanToLocalState is PlanToLocal with the local filters.json: state is what
+// the folder has now, nil for no file. It also returns the state to save,
+// made from Proton's order and status. Status counts as an update and order
+// as its own kind of change, so each can be left out.
+func PlanToLocalState(local map[string]string, remote map[string]api.Filter, state *sieve.State, create, update, del, order bool) (*Plan, *sieve.State, error) {
+	all, err := PlanToLocal(local, remote)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Filters whose script is the same but whose status isn't are updates too.
+	for _, n := range slices.Sorted(maps.Keys(remote)) {
+		script, exists := local[n]
+		if exists && sieve.Same(script, remote[n].Sieve) && state.IsDisabled(n) != (remote[n].Status == api.StatusDisabled) {
+			all.Updates = append(all.Updates, Item{Name: n, Source: remote[n].Sieve, Dest: script})
+		}
+	}
+	slices.SortFunc(all.Updates, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+	p := all.Only(create, update, del)
+
+	next := state.Clone()
+	after := map[string]bool{}
+	for n := range local {
+		after[n] = true
+	}
+	for _, it := range p.Deletes {
+		delete(after, it.Name)
+		next.Remove(it.Name)
+	}
+	follow := func(items []Item, created bool) {
+		for i, it := range items {
+			off := remote[it.Name].Status == api.StatusDisabled
+			if off != state.IsDisabled(it.Name) {
+				items[i].Status = StatusEnable
+				if off {
+					items[i].Status = StatusDisable
+				}
+			}
+			next.SetDisabled(it.Name, off)
+			if created {
+				after[it.Name] = true
+			}
+		}
+	}
+	follow(p.Creates, true)
+	follow(p.Updates, false)
+
+	if order {
+		var names []string
+		for _, f := range InOrder(slices.Collect(maps.Values(remote))) {
+			if after[f.Name] {
+				names = append(names, f.Name)
+			}
+		}
+		// Filters only kept locally stay at the end.
+		for _, n := range state.Sort(slices.Sorted(maps.Keys(after))) {
+			if _, ok := remote[n]; !ok {
+				names = append(names, n)
+			}
+		}
+		if !slices.Equal(names, next.Order) {
+			next.Order, p.Order = names, names
+		}
+	}
+	return p, next, nil
 }

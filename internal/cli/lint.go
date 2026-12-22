@@ -11,6 +11,7 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 // ---- check ----
@@ -33,8 +34,12 @@ func runCheck(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: no .sieve files in %s\n", paths.Tilde(dir))
 		return 1
 	}
-	if !checkScripts(dir, local) {
+	state, ok := loadState(dir)
+	if !ok || !checkScripts(dir, local) {
 		return 1
+	}
+	if unknown := state.Unknown(local); len(unknown) > 0 {
+		fmt.Fprintf(os.Stderr, "note: %s names filters with no .sieve file: %s\n", sieve.StateFile, safetext.Visible(strings.Join(unknown, ", ")))
 	}
 	fmt.Printf("%d %s OK\n", len(local), plural(len(local), "filter", "filters"))
 	return 0
@@ -50,7 +55,7 @@ func checkScripts(dir string, local map[string]string) bool {
 		file := filepath.Join(dir, name+".sieve")
 		result := sieve.Check(file, local[name])
 		for _, p := range result.Problems {
-			fmt.Fprintf(os.Stderr, "%s\n", p)
+			fmt.Fprintln(os.Stderr, safetext.Visible(p.String()))
 			ok = false
 		}
 		if len(result.Partial) > 0 {

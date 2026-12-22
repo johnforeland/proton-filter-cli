@@ -30,7 +30,7 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
+		for _, name := range []string{"login", "logout", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
@@ -80,7 +80,7 @@ func TestHelp_PerCommand(t *testing.T) {
 func TestDispatch_OldFilterCommands(t *testing.T) {
 	setup(t, &fakeAPI{})
 	captureHelp(t)
-	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"fetch"}, {"sync", "cloud"}, {"sync", "local"}} {
+	for _, args := range [][]string{{"filter", "lint"}, {"filter", "sync", "--dry-run"}, {"filter", "current"}, {"restore"}, {"fetch"}, {"sync", "cloud"}, {"sync", "local"}} {
 		if exit := dispatch(args); exit != 1 {
 			t.Errorf("%v: exit = %d, want 1", args, exit)
 		}
@@ -137,7 +137,7 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "settings", "init", "update", "profile", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "rename", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "logout", "settings", "init", "update", "profile", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}
@@ -150,7 +150,7 @@ func TestMenu_Layout(t *testing.T) {
 	for _, r := range rows {
 		text = append(text, plain(r.Text))
 	}
-	for _, want := range []string{"[sync]", "sync to proton  Sync local filters to Proton", "sync local      Sync local filters with Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
+	for _, want := range []string{"[sync]", "sync to proton  Make Proton match local filters", "sync local      Make local filters match Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
 		if !slices.Contains(text, want) {
 			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}

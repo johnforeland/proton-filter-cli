@@ -19,7 +19,7 @@ func TestWrite_SavesScriptsAndEventAndPrunes(t *testing.T) {
 			first = dir
 		}
 		ev := Event{Event: "sync", Side: "proton", Changes: []Change{NewChange("a", "update", "x", "y")}}
-		if _, err := Write(dir, 2, map[string]string{"a": "keep;", "../bad": "stop;"}, ev, at); err != nil {
+		if _, err := Write(dir, 2, map[string]string{"a": "keep;", "../bad": "stop;"}, nil, ev, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestList_NewestFirstAndLoad(t *testing.T) {
 	for i, side := range []string{"proton", "local", "proton"} {
 		when := at.Add(time.Duration(i) * time.Hour)
 		ev := Event{Event: "sync", Side: side, Changes: []Change{NewChange("a", "update", "x", "y")}}
-		if _, err := Write(Dir(base, side, when), 5, map[string]string{"a": "keep;", "../odd": "stop;"}, ev, when); err != nil {
+		if _, err := Write(Dir(base, side, when), 5, map[string]string{"a": "keep;", "../odd": "stop;"}, nil, ev, when); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,7 +96,7 @@ func TestWrite_LeavesOtherFoldersAlone(t *testing.T) {
 	}
 	for i := range 2 {
 		at := time.Date(2026, 1, 2, 3, 4, i, 0, time.UTC)
-		if _, err := Write(Dir(base, "local", at), 1, nil, Event{}, at); err != nil {
+		if _, err := Write(Dir(base, "local", at), 1, nil, nil, Event{}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +111,7 @@ func TestWrite_SameSecondKeepsBoth(t *testing.T) {
 	base := t.TempDir()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for _, script := range []string{"first", "second", "third", "fourth"} {
-		if _, err := Write(Dir(base, "local", at), 2, map[string]string{"a": script}, Event{}, at); err != nil {
+		if _, err := Write(Dir(base, "local", at), 2, map[string]string{"a": script}, nil, Event{}, at); err != nil {
 			t.Fatal(err)
 		}
 	}

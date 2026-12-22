@@ -3,11 +3,14 @@
 //
 //	<backup folder>/<local|proton>/<utc time>/<name>.sieve …
 //	<backup folder>/<local|proton>/<utc time>/event.json
+//	<backup folder>/<local|proton>/<utc time>/filters.json
 //
 // A second backup made within the same second gets "-02" after the time, and
 // so on. Other folders there are left alone.
 //
-// The folder holds that side's filters from before the change. event.json
+// The folder holds that side's filters from before the change, with their
+// status and order in filters.json, so copying a backup back keeps a disabled
+// filter disabled. event.json
 // says what ran and what it changed, so a backup can be restored, or shown
 // in a history, later.
 package backup
@@ -33,8 +36,9 @@ import (
 // Change is one filter a command changed on the backed-up side.
 type Change struct {
 	Name   string   `json:"name"`
-	Action string   `json:"action"` // create, update or delete
-	Diff   []string `json:"diff"`   // git style; + only in the local file, - only on Proton
+	Action string   `json:"action"`           // create, update or delete
+	Status string   `json:"status,omitempty"` // enable or disable
+	Diff   []string `json:"diff"`             // git style; + only in the local file, - only on Proton
 }
 
 // Event is what event.json holds.
@@ -47,6 +51,7 @@ type Event struct {
 	To         string   `json:"to,omitempty"`
 	FiltersDir string   `json:"filters_dir"`
 	Changes    []Change `json:"changes"`
+	Order      []string `json:"order,omitempty"` // the new order, if it changes
 }
 
 // NewChange records one change; local and remote are the scripts on each
@@ -61,16 +66,17 @@ func Dir(backupDir, side string, at time.Time) string {
 	return filepath.Join(backupDir, side, at.UTC().Format(stamp))
 }
 
-// Write saves scripts (name → script) and the event in a new folder at dir,
-// or beside it when dir already holds a backup, stamped with at. It then
+// Write saves scripts (name → script), the state if there is one and the event
+// in a new folder at dir, or beside it when dir already holds a backup,
+// stamped with at. It then
 // removes the oldest backups beyond the number kept, and returns the folder
 // written.
-func Write(dir string, kept int, scripts map[string]string, ev Event, at time.Time) (string, error) {
+func Write(dir string, kept int, scripts map[string]string, state *sieve.State, ev Event, at time.Time) (string, error) {
 	dir, err := create(dir)
 	if err != nil {
 		return "", err
 	}
-	if err := fill(dir, scripts, ev, at); err != nil {
+	if err := fill(dir, scripts, state, ev, at); err != nil {
 		return "", err
 	}
 	return dir, prune(filepath.Dir(dir), kept)
@@ -113,13 +119,18 @@ func create(dir string) (string, error) {
 }
 
 // fill writes the filters and event.json into the folder of one backup.
-func fill(dir string, scripts map[string]string, ev Event, at time.Time) error {
+func fill(dir string, scripts map[string]string, state *sieve.State, ev Event, at time.Time) error {
 	for name, script := range scripts {
 		file, err := sieve.FileName(name)
 		if err != nil {
 			file = url.PathEscape(name) + ".sieve"
 		}
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
+			return err
+		}
+	}
+	if state != nil {
+		if err := state.Save(dir); err != nil {
 			return err
 		}
 	}

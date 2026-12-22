@@ -3,7 +3,6 @@ package syncer
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -92,24 +91,5 @@ func TestPlanToLocal_IgnoresLineEndings(t *testing.T) {
 	p, err := PlanToLocal(map[string]string{"a": "a;\r\nb;\r\n"}, map[string]api.Filter{"a": {Name: "a", Sieve: "a;\nb;"}})
 	if err != nil || !p.Empty() {
 		t.Errorf("plan = %+v, %v; want nothing to change", p, err)
-	}
-}
-
-func TestApplyToProton_DeletesFirstAndKeepsStatus(t *testing.T) {
-	remote := map[string]api.Filter{"old": {ID: "1", Name: "old"}, "chg": {ID: "2", Name: "chg", Status: 0}}
-	mc := &mockClient{}
-	res := ApplyToProton(&Plan{
-		Creates: []Item{{Name: "new", Source: "keep;"}},
-		Updates: []Item{{Name: "chg", Source: "stop;"}},
-		Deletes: []Item{{Name: "old"}, {Name: "gone"}},
-	}, remote, mc)
-	if res.Created != 1 || res.Updated != 1 || res.Deleted != 1 || len(res.Errors) != 1 {
-		t.Fatalf("result = %+v", res)
-	}
-	if want := []string{"delete 1", "create new"}; !slices.Equal(mc.calls, want) {
-		t.Errorf("calls = %v, want %v", mc.calls, want)
-	}
-	if !slices.Equal(mc.updatedIDs, []string{"2"}) || !slices.Equal(mc.updatedStatus, []int{0}) {
-		t.Errorf("updated %v with status %v", mc.updatedIDs, mc.updatedStatus)
 	}
 }

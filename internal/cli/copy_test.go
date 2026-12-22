@@ -316,7 +316,7 @@ func TestSyncFromProton(t *testing.T) {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
+	if got := contents(t, dir); len(got) != 2 || got["filters.json"] == "" || got["old"] != "keep;\n" {
 		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
 }

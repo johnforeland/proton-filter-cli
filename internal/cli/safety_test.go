@@ -1,65 +1,129 @@
 package cli
 
 import (
+	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/johnforeland/proton-filter-cli/internal/ui"
 )
 
-// noBackups fails the test if anything was backed up.
+// The fake API has one filter, "old", with the script "keep;".
+
+// noBackups fails the test if any backup was written.
 func noBackups(t *testing.T) {
 	t.Helper()
 	app, _ := d.appDir()
-	if found, _ := filepath.Glob(filepath.Join(app, "default", "backups", "*", "*")); len(found) != 0 {
-		t.Errorf("backups were made: %v", found)
+	if _, err := os.Stat(filepath.Join(app, "default", "backups")); err == nil {
+		t.Error("a backup was made")
 	}
 }
 
-// changeOnList switches the Proton filter off just before the nth listing, as
-// if someone edited it while the command was running.
-func changeOnList(f *fakeAPI, n int) {
-	lists := 0
-	f.onList = func() {
-		if lists++; lists == n {
-			f.disabled = true
+func TestCopy_PartialFailureSaysWhatWorked(t *testing.T) {
+	f := signedIn(t)
+	f.failWrite = "POST"
+	dir := dirWith(t, map[string]string{"new": "stop;", "old": "stop;"})
+	out := stdout(t, func() {
+		if exit := runCopy([]string{"--from", "local", "--to", "proton", "--all", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("exit = %d, want 1", exit)
+		}
+	})
+	got := plain(out)
+	if !strings.Contains(got, "Copied the following filter to Proton:\n\n- old") || strings.Contains(got, "- new") {
+		t.Errorf("should list only what worked:\n%s", got)
+	}
+	if !strings.Contains(got, "Old Proton filters are backed up in") {
+		t.Errorf("the backup isn't named:\n%s", got)
+	}
+}
+
+func TestDelete_PartialFailureSaysWhatWorked(t *testing.T) {
+	f := signedIn(t)
+	f.failWrite = "DELETE"
+	dir := dirWith(t, map[string]string{"old": "stop;"})
+	out := stdout(t, func() {
+		if exit := runDelete([]string{"--from", "both", "old", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+			t.Errorf("exit = %d, want 1", exit)
+		}
+	})
+	got := plain(out)
+	for _, want := range []string{"Deleted the following filter locally only:", "Old local filters are backed up in", "Old Proton filters are backed up in"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing:\n%s", want, got)
 		}
 	}
 }
 
-func TestProtonChangedSinceListed_ChangesNothing(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		at   int // the listing that is the check before changing
-		run  func(dir string) int
+func TestCopy_RejectedScriptLeavesNoBackup(t *testing.T) {
+	for name, tt := range map[string]struct {
+		script string
+		reject bool
 	}{
-		{"sync", 3, func(dir string) int {
-			return runSync([]string{"--to", "proton", "--no-confirm", "--filters-dir", dir})
-		}},
-		{"copy", 3, func(dir string) int {
-			return runCopy([]string{"--to", "proton", "--all", "--no-confirm", "--filters-dir", dir})
-		}},
-		{"delete", 2, func(dir string) int {
-			return runDelete([]string{"--from", "proton", "old", "--no-confirm", "--filters-dir", dir})
-		}},
+		"lint":   {script: "frobnicate;"},
+		"proton": {script: "stop;", reject: true},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			f := signedIn(t)
-			changeOnList(f, tt.at)
-			dir := dirWith(t, map[string]string{"old": "stop;"})
+			f.reject = tt.reject
+			dir := dirWith(t, map[string]string{"new": tt.script})
 			stdout(t, func() {
-				if exit := tt.run(dir); exit != 1 {
+				if exit := runCopy([]string{"--from", "local", "--to", "proton", "new", "--no-confirm", "--filters-dir", dir}); exit != 1 {
 					t.Errorf("exit = %d, want 1", exit)
 				}
 			})
 			if m := f.mutations(); len(m) != 0 {
-				t.Errorf("changed %v", m)
+				t.Errorf("mutations = %v", m)
+			}
+			if name == "lint" && len(f.calls) != 0 {
+				t.Errorf("lint should stop before signing in: %v", f.calls)
 			}
 			noBackups(t)
 		})
+	}
+}
+
+// A filter edited on Proton while a screen is open stops the command.
+func TestChangedOnProtonStopsBeforeChanging(t *testing.T) {
+	for name, run := range map[string]func(t *testing.T, dir string) int{
+		"sync": func(t *testing.T, dir string) int {
+			screenAnswers(t, screenStep{choose: "Sync filters"})
+			return runSync([]string{"--to", "proton", "--filters-dir", dir})
+		},
+		"copy": func(t *testing.T, dir string) int {
+			screenAnswers(t, screenStep{choose: "Start copy now"})
+			return runCopy([]string{"--from", "local", "--to", "proton", "new", "--filters-dir", dir})
+		},
+		"delete": func(t *testing.T, dir string) int {
+			screenAnswers(t, screenStep{choose: "Delete now"})
+			return runDelete([]string{"--from", "proton", "old", "--filters-dir", dir})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := signedIn(t)
+			atTerminal(t)
+			f.changed = true
+			dir := dirWith(t, map[string]string{"new": "stop;"})
+			stdout(t, func() {
+				if exit := run(t, dir); exit != 1 {
+					t.Errorf("exit = %d, want 1", exit)
+				}
+			})
+			if m := f.mutations(); len(m) != 0 {
+				t.Errorf("mutations = %v", m)
+			}
+			noBackups(t)
+		})
+	}
+}
+
+// Sync changes what it listed, without listing again.
+func TestSync_ListsOnce(t *testing.T) {
+	f := signedIn(t)
+	dir := dirWith(t, map[string]string{"new": "stop;"})
+	stdout(t, func() { runSync([]string{"--to", "proton", "--no-confirm", "--filters-dir", dir}) })
+	if f.lists != 1 || !slices.Equal(f.mutations(), []string{"DELETE", "POST"}) {
+		t.Errorf("lists = %d, mutations = %v", f.lists, f.mutations())
 	}
 }
 
@@ -116,34 +180,6 @@ func TestDelete_RepeatedName(t *testing.T) {
 	})
 	if m := f.mutations(); !slices.Equal(m, []string{"DELETE"}) || strings.Count(plain(out), "- old") != 1 {
 		t.Errorf("mutations = %v, output:\n%s", m, out)
-	}
-}
-
-func TestPartialFailure_SaysWhereTheBackupIs(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		run  func(dir string) int
-	}{
-		{"copy", func(dir string) int {
-			return runCopy([]string{"--to", "proton", "old", "--no-confirm", "--filters-dir", dir})
-		}},
-		{"delete", func(dir string) int {
-			return runDelete([]string{"--from", "proton", "old", "--no-confirm", "--filters-dir", dir})
-		}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			f := signedIn(t)
-			f.failWrites = true
-			dir := dirWith(t, map[string]string{"old": "stop;"})
-			out := stdout(t, func() {
-				if exit := tt.run(dir); exit != 1 {
-					t.Errorf("exit = %d, want 1", exit)
-				}
-			})
-			if !strings.Contains(plain(out), "Old Proton filters are backed up in") {
-				t.Errorf("no backup location:\n%s", out)
-			}
-		})
 	}
 }
 

@@ -4,16 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
+	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 // Throughout, "+" lines are only in the local file and "-" lines only on
@@ -66,6 +70,8 @@ func countText(local, remote string) string {
 func unifiedDiff(name, local, remote string) []string {
 	out := diff.Unified(name, local, remote)
 	for i, l := range out {
+		l = safetext.Visible(l)
+		out[i] = l
 		switch {
 		case i < 3:
 			out[i] = bold(l)
@@ -123,10 +129,15 @@ func listRemote(client *api.Client) (map[string]api.Filter, bool) {
 	return byName, true
 }
 
-func reportErrors(errs []error) int {
-	if len(errs) > 0 {
+// filterList is the filters of a listing, without their names as keys.
+func filterList(byName map[string]api.Filter) []api.Filter {
+	return slices.Collect(maps.Values(byName))
+}
+
+func reportErrors(result *syncer.Result) int {
+	if len(result.Errors) > 0 {
 		fmt.Fprintln(os.Stderr, "\nErrors:")
-		for _, e := range errs {
+		for _, e := range result.Errors {
 			fmt.Fprintf(os.Stderr, "  - %v\n", e)
 		}
 		return 1
