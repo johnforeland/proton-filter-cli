@@ -304,11 +304,7 @@ func copyToLocal(b both, dir string, names []string) int {
 	}
 	exit := 0
 	for _, n := range names {
-		file, err := sieve.FileName(n)
-		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, file), []byte(strings.TrimRight(b.remote[n].Sieve, "\n")+"\n"), 0o644)
-		}
-		if err != nil {
+		if err := sieve.WriteFile(dir, n, b.remote[n].Sieve); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			exit = 1
 			continue

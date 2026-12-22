@@ -77,6 +77,8 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 `sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want. Default is 10 backups stored.
 
+`copy` and `sync` read linked `.sieve` files, but don't write through a symbolic link.
+
 ## Profiles and settings
 
 Every command takes `--profile <name>` (default `default`); each profile has its own session, filters, backups and `settings.json`. A profile is never chosen by an environment variable.
