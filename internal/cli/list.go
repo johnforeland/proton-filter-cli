@@ -8,6 +8,7 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
@@ -58,7 +59,7 @@ func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Clien
 func sideBySide(local, remote string) []string {
 	var rows []ui.SideRow
 	for _, p := range diff.SideBySide(local, remote) {
-		rows = append(rows, ui.SideRow{Left: p.Old, Right: p.New, LeftOn: p.Removed, RightOn: p.Added})
+		rows = append(rows, ui.SideRow{Left: safetext.Visible(p.Old), Right: safetext.Visible(p.New), LeftOn: p.Removed, RightOn: p.Added})
 	}
 	return ui.SideBySide(style(), "Proton", "local", rows, termWidth())
 }

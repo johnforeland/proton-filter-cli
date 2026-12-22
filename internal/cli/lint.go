@@ -11,6 +11,7 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 
 	"github.com/johnforeland/proton-filter-cli/internal/paths"
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 // ---- check ----
@@ -50,7 +51,7 @@ func checkScripts(dir string, local map[string]string) bool {
 		file := filepath.Join(dir, name+".sieve")
 		result := sieve.Check(file, local[name])
 		for _, p := range result.Problems {
-			fmt.Fprintf(os.Stderr, "%s\n", p)
+			fmt.Fprintln(os.Stderr, safetext.Visible(p.String()))
 			ok = false
 		}
 		if len(result.Partial) > 0 {
