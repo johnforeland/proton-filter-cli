@@ -206,7 +206,8 @@ func (s *store) handler() http.Handler {
 			fail(w, 404, "Filter does not exist")
 			return
 		}
-		s.filters[i].Name, s.filters[i].Sieve, s.filters[i].Status = in.Name, in.Sieve, in.Status
+		// Proton turns a filter on when it is updated, whatever status is sent.
+		s.filters[i].Name, s.filters[i].Sieve, s.filters[i].Status = in.Name, in.Sieve, 1
 		reply(w, 200, map[string]any{"Code": 1000, "Filter": s.filters[i]})
 	}))
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", authed(func(w http.ResponseWriter, r *http.Request) {

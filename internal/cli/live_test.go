@@ -371,6 +371,18 @@ func TestLive_FilterLifecycle(t *testing.T) {
 	if len(filters) != 2 || filters[0].Name != second || filters[1].Name != name {
 		t.Fatalf("order: %+v", filters)
 	}
+	for _, f := range filters {
+		if f.Status != api.StatusDisabled {
+			t.Fatalf("created or ordered, %s is enabled", f.Name)
+		}
+	}
+
+	// An update leaves a disabled filter disabled.
+	both[second] = script("three")
+	apply("update disabled", both, syncer.Options{})
+	if f := l.find(second); f == nil || f.Status != api.StatusDisabled || f.Sieve != script("three") {
+		t.Fatalf("update disabled: %+v", f)
+	}
 
 	// A rename keeps the filter's ID and status.
 	renamed := l.prefix + "renamed"

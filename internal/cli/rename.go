@@ -9,6 +9,7 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/internal/backup"
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
+	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
@@ -103,17 +104,27 @@ func runRename(args []string) int {
 		return 1
 	}
 
+	exit := 0
 	// Proton goes first, keeping the filter's ID and so its place; the file
 	// follows only if that worked.
 	if proton {
 		f := b.remote[old]
 		spin("Renaming on Proton Mail…")
-		_, err := client.UpdateFilter(f.ID, name, f.Sieve, f.Status)
+		renamed, err := client.UpdateFilter(f.ID, name, f.Sieve, f.Status)
+		// Proton turns a disabled filter on when it is updated.
+		var off error
+		if err == nil && f.Status == api.StatusDisabled && renamed.Status != f.Status {
+			off = client.SetFilterEnabled(f.ID, false)
+		}
 		stopSpinner()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: renaming %q on Proton Mail: %v\n", old, err)
 			backedUp(dirs)
 			return 1
+		}
+		if off != nil {
+			fmt.Fprintf(os.Stderr, "error: %q is renamed but now enabled on Proton Mail: %v\n", name, off)
+			exit = 1
 		}
 	}
 	if local {
@@ -127,7 +138,6 @@ func runRename(args []string) int {
 			return 1
 		}
 	}
-	exit := 0
 	if b.state != nil {
 		next := b.state.Clone()
 		next.Rename(old, name)

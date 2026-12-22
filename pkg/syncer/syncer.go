@@ -376,11 +376,18 @@ func apply(c *Change, client FilterClient) error {
 			return err
 		}
 		c.ID = created.ID
+		if c.Want == api.StatusDisabled {
+			return keepStatus(client, created, c.ID, c.Want)
+		}
 	case ActionUpdate:
 		if !sieve.Same(c.Local, c.Remote) {
-			if _, err := client.UpdateFilter(c.ID, c.Name, c.Local, c.Status); err != nil {
+			updated, err := client.UpdateFilter(c.ID, c.Name, c.Local, c.Status)
+			if err != nil {
 				return err
 			}
+			// The status may be changing too, so what the server answers
+			// with is what counts.
+			return keepStatus(client, updated, c.ID, c.Want)
 		}
 		if sc, ok := client.(StateClient); ok && c.Want != c.Status {
 			return sc.SetFilterEnabled(c.ID, c.Want == api.StatusEnabled)
@@ -389,4 +396,17 @@ func apply(c *Change, client FilterClient) error {
 		return client.DeleteFilter(c.ID)
 	}
 	return nil
+}
+
+// keepStatus switches a filter just written back to the status wanted: Proton
+// turns a disabled filter on when it is updated, whatever status is sent.
+// written is the server's answer to the write.
+func keepStatus(client FilterClient, written *api.Filter, id string, want int) error {
+	c, ok := client.(interface {
+		SetFilterEnabled(id string, enabled bool) error
+	})
+	if !ok || written == nil || written.Status == want {
+		return nil
+	}
+	return c.SetFilterEnabled(id, want == api.StatusEnabled)
 }

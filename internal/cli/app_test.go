@@ -145,7 +145,8 @@ func setup(t *testing.T, f *fakeAPI) {
 			refuse(w)
 			return
 		}
-		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1"}}`))
+		// As Proton does, an update turns the filter on.
+		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1","Status":1}}`))
 	})
 	mux.HandleFunc("PUT /mail/v4/filters/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.PathValue("action"))

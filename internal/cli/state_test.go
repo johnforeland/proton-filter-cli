@@ -177,6 +177,20 @@ func TestRename(t *testing.T) {
 	}
 }
 
+func TestRename_DisabledStaysDisabled(t *testing.T) {
+	f := signedIn(t)
+	f.disabled = true
+	dir := dirWith(t, map[string]string{})
+	stdout(t, func() {
+		if exit := runRename([]string{"old", "new", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if got := writes(f); !slices.Equal(got, []string{"PUT", "disable"}) {
+		t.Errorf("writes = %q, want the rename, then the disable", got)
+	}
+}
+
 func TestRename_ProtonFailureKeepsTheFile(t *testing.T) {
 	f := signedIn(t)
 	f.failWrite = "PUT"

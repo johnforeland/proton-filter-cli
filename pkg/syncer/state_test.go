@@ -26,7 +26,7 @@ func (c *stateClient) CreateFilterWithStatus(name, _ string, status int) (*api.F
 }
 func (c *stateClient) UpdateFilter(id, _, _ string, _ int) (*api.Filter, error) {
 	c.calls = append(c.calls, "update "+id)
-	return &api.Filter{ID: id}, nil
+	return &api.Filter{ID: id, Status: api.StatusEnabled}, nil // as Proton does
 }
 func (c *stateClient) DeleteFilter(id string) error {
 	c.calls = append(c.calls, "delete "+id)
@@ -71,6 +71,19 @@ func TestSync_WithoutStateLeavesStatusAndOrder(t *testing.T) {
 	}
 	if want := []string{"create new 1"}; !slices.Equal(c.calls, want) {
 		t.Errorf("calls = %q, want %q", c.calls, want)
+	}
+}
+
+// Proton turns a disabled filter on when its script is updated.
+func TestSync_UpdateKeepsADisabledFilterOff(t *testing.T) {
+	for name, state := range map[string]*sieve.State{"no file": nil, "file": {Disabled: []string{"b"}}} {
+		c := server()
+		if _, err := Sync(map[string]string{"b": "stop;"}, c, Options{State: state}); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"update id-b", "enabled id-b false"}; !slices.Equal(c.calls, want) {
+			t.Errorf("%s: calls = %q, want %q", name, c.calls, want)
+		}
 	}
 }
 
