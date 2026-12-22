@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"cmp"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,21 +16,32 @@ import (
 // copied, Dest the one it replaces.
 type Item struct {
 	Name, Source, Dest string
+	// Status is StatusEnable or StatusDisable when the change switches the
+	// filter on or off, or creates it switched off.
+	Status string
 }
+
+// The ways a change switches a filter.
+const (
+	StatusEnable  = "enable"
+	StatusDisable = "disable"
+)
 
 // Plan is what a sync in one direction would do, whichever side changes.
 type Plan struct {
 	Creates, Updates, Deletes []Item
+	// Order is the order the changed side gets, or nil when it stays.
+	Order []string
 }
 
 // Empty reports whether the plan changes nothing.
 func (p *Plan) Empty() bool {
-	return len(p.Creates)+len(p.Updates)+len(p.Deletes) == 0
+	return len(p.Creates)+len(p.Updates)+len(p.Deletes) == 0 && p.Order == nil
 }
 
 // Only is the plan with the kinds of change that aren't wanted left out.
 func (p *Plan) Only(create, update, del bool) *Plan {
-	q := &Plan{}
+	q := &Plan{Order: p.Order}
 	if create {
 		q.Creates = p.Creates
 	}
@@ -63,14 +75,14 @@ func PlanToLocal(local map[string]string, remote map[string]api.Filter) (*Plan, 
 		script, exists := local[n]
 		switch {
 		case !exists:
-			p.Creates = append(p.Creates, Item{n, remote[n].Sieve, ""})
+			p.Creates = append(p.Creates, Item{Name: n, Source: remote[n].Sieve})
 		case !sieve.Same(script, remote[n].Sieve):
-			p.Updates = append(p.Updates, Item{n, remote[n].Sieve, script})
+			p.Updates = append(p.Updates, Item{Name: n, Source: remote[n].Sieve, Dest: script})
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(local)) {
 		if _, ok := remote[n]; !ok {
-			p.Deletes = append(p.Deletes, Item{n, "", local[n]})
+			p.Deletes = append(p.Deletes, Item{Name: n, Dest: local[n]})
 		}
 	}
 	return p, nil
@@ -90,6 +102,9 @@ func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 	}
 	res := &LocalResult{}
 	write := func(it Item) error {
+		if it.Status != "" && sieve.Same(it.Source, it.Dest) {
+			return nil // only its status changes, which filters.json holds
+		}
 		file, err := sieve.FileName(it.Name)
 		if err != nil {
 			return err
@@ -109,4 +124,70 @@ func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 	run(p.Updates, write, &res.Updated)
 	run(p.Deletes, func(it Item) error { return os.Remove(filepath.Join(dir, it.Name+".sieve")) }, &res.Deleted)
 	return res, nil
+}
+
+// PlanToLocalState is PlanToLocal with the local filters.json: state is what
+// the folder has now, nil for no file. It also returns the state to save,
+// made from Proton's order and status. Status counts as an update and order
+// as its own kind of change, so each can be left out.
+func PlanToLocalState(local map[string]string, remote map[string]api.Filter, state *sieve.State, create, update, del, order bool) (*Plan, *sieve.State, error) {
+	all, err := PlanToLocal(local, remote)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Filters whose script is the same but whose status isn't are updates too.
+	for _, n := range slices.Sorted(maps.Keys(remote)) {
+		script, exists := local[n]
+		if exists && sieve.Same(script, remote[n].Sieve) && state.IsDisabled(n) != (remote[n].Status == api.StatusDisabled) {
+			all.Updates = append(all.Updates, Item{Name: n, Source: remote[n].Sieve, Dest: script})
+		}
+	}
+	slices.SortFunc(all.Updates, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+	p := all.Only(create, update, del)
+
+	next := state.Clone()
+	after := map[string]bool{}
+	for n := range local {
+		after[n] = true
+	}
+	for _, it := range p.Deletes {
+		delete(after, it.Name)
+		next.Remove(it.Name)
+	}
+	follow := func(items []Item, created bool) {
+		for i, it := range items {
+			off := remote[it.Name].Status == api.StatusDisabled
+			if off != state.IsDisabled(it.Name) {
+				items[i].Status = StatusEnable
+				if off {
+					items[i].Status = StatusDisable
+				}
+			}
+			next.SetDisabled(it.Name, off)
+			if created {
+				after[it.Name] = true
+			}
+		}
+	}
+	follow(p.Creates, true)
+	follow(p.Updates, false)
+
+	if order {
+		var names []string
+		for _, f := range InOrder(slices.Collect(maps.Values(remote))) {
+			if after[f.Name] {
+				names = append(names, f.Name)
+			}
+		}
+		// Filters only kept locally stay at the end.
+		for _, n := range state.Sort(slices.Sorted(maps.Keys(after))) {
+			if _, ok := remote[n]; !ok {
+				names = append(names, n)
+			}
+		}
+		if !slices.Equal(names, next.Order) {
+			next.Order, p.Order = names, names
+		}
+	}
+	return p, next, nil
 }

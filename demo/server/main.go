@@ -164,6 +164,36 @@ func (s *store) handler() http.Handler {
 		defer s.mu.Unlock()
 		reply(w, 200, map[string]any{"Code": 1000, "Filter": s.add(in.Name, in.Sieve, in.Status)})
 	}))
+	mux.HandleFunc("PUT /mail/v4/filters/order", authed(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ FilterIDs []string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(w, 400, "Bad request")
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for n, id := range in.FilterIDs {
+			i := s.find(id)
+			if i < 0 {
+				fail(w, 404, "Filter does not exist")
+				return
+			}
+			s.filters[i].Priority = n + 1
+		}
+		reply(w, 200, map[string]any{"Code": 1000})
+	}))
+	mux.HandleFunc("PUT /mail/v4/filters/{id}/{action}", authed(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := s.find(r.PathValue("id"))
+		status, known := map[string]int{"enable": 1, "disable": 0}[r.PathValue("action")]
+		if i < 0 || !known {
+			fail(w, 404, "Filter does not exist")
+			return
+		}
+		s.filters[i].Status = status
+		reply(w, 200, map[string]any{"Code": 1000})
+	}))
 	mux.HandleFunc("PUT /mail/v4/filters/{id}", authed(func(w http.ResponseWriter, r *http.Request) {
 		in, ok := read(w, r)
 		if !ok {
@@ -176,7 +206,8 @@ func (s *store) handler() http.Handler {
 			fail(w, 404, "Filter does not exist")
 			return
 		}
-		s.filters[i].Name, s.filters[i].Sieve, s.filters[i].Status = in.Name, in.Sieve, in.Status
+		// Proton turns a filter on when it is updated, whatever status is sent.
+		s.filters[i].Name, s.filters[i].Sieve, s.filters[i].Status = in.Name, in.Sieve, 1
 		reply(w, 200, map[string]any{"Code": 1000, "Filter": s.filters[i]})
 	}))
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", authed(func(w http.ResponseWriter, r *http.Request) {

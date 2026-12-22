@@ -3,8 +3,11 @@
 //
 //	<backup folder>/<local|proton>/<utc time>/<name>.sieve …
 //	<backup folder>/<local|proton>/<utc time>/event.json
+//	<backup folder>/<local|proton>/<utc time>/filters.json
 //
-// The folder holds that side's filters from before the change. event.json
+// The folder holds that side's filters from before the change, with their
+// status and order in filters.json, so copying a backup back keeps a disabled
+// filter disabled. event.json
 // says what ran and what it changed, so a backup can be restored, or shown
 // in a history, later.
 package backup
@@ -26,8 +29,9 @@ import (
 // Change is one filter a command changed on the backed-up side.
 type Change struct {
 	Name   string   `json:"name"`
-	Action string   `json:"action"` // create, update or delete
-	Diff   []string `json:"diff"`   // git style; + only in the local file, - only on Proton
+	Action string   `json:"action"`           // create, update or delete
+	Status string   `json:"status,omitempty"` // enable or disable
+	Diff   []string `json:"diff"`             // git style; + only in the local file, - only on Proton
 }
 
 // Event is what event.json holds.
@@ -40,6 +44,7 @@ type Event struct {
 	To         string   `json:"to,omitempty"`
 	FiltersDir string   `json:"filters_dir"`
 	Changes    []Change `json:"changes"`
+	Order      []string `json:"order,omitempty"` // the new order, if it changes
 }
 
 // NewChange records one change; local and remote are the scripts on each
@@ -54,9 +59,10 @@ func Dir(backupDir, side string, at time.Time) string {
 	return filepath.Join(backupDir, side, at.UTC().Format(stamp))
 }
 
-// Write saves scripts (name → script) and the event to dir, stamped with at,
-// then removes the oldest backups beyond the number kept.
-func Write(dir string, kept int, scripts map[string]string, ev Event, at time.Time) error {
+// Write saves scripts (name → script), the state if there is one and the
+// event to dir, stamped with at, then removes the oldest backups beyond the
+// number kept.
+func Write(dir string, kept int, scripts map[string]string, state *sieve.State, ev Event, at time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -66,6 +72,11 @@ func Write(dir string, kept int, scripts map[string]string, ev Event, at time.Ti
 			file = url.PathEscape(name) + ".sieve"
 		}
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
+			return err
+		}
+	}
+	if state != nil {
+		if err := state.Save(dir); err != nil {
 			return err
 		}
 	}

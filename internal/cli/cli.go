@@ -43,6 +43,7 @@ var menu = []menuItem{
 	{group: "manage"},
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
 	{label: "delete", args: []string{"delete"}, short: "Delete filters"},
+	{label: "rename", args: []string{"rename"}, short: "Rename a filter"},
 	{label: "run", args: []string{"run"}, short: "Run filters on existing mail"},
 	{label: "backup", args: []string{"backup"}, short: "Show backups"},
 	{},
@@ -130,7 +131,8 @@ func init() {
 			short: "Check local filters offline",
 			long: "Checks every .sieve file without signing in or using the network: syntax,\n" +
 				"Proton's extensions, and go-sieve's interpreter. Errors are printed as\n" +
-				"file:line:col. Accepts --profile like every command, but doesn't use it.",
+				"file:line:col. Also reads filters.json, if there is one. Accepts --profile\n" +
+				"like every command, but doesn't use it.",
 			examples: []string{"lint", "lint --filters-dir ./filters"},
 			run:      runCheck,
 		},
@@ -140,9 +142,11 @@ func init() {
 			long: "Shows every filter on Proton Mail and in the filters folder, its status, and\n" +
 				"how many lines differ: + only in the local file, - only on Proton Mail.\n" +
 				"In a terminal, choose a filter to see its differences, git style.\n" +
-				"--diff prints the differences of every filter that differs.",
+				"--diff prints the differences of every filter that differs. Status and order\n" +
+				"are compared only with a filters.json. --exit-code exits with 2 if the two\n" +
+				"sides differ, 1 on an error.",
 			env:      accessTokenEnv,
-			examples: []string{"list", "list --diff"},
+			examples: []string{"list", "list --diff", "list --exit-code"},
 			run:      runList,
 		},
 		{
@@ -168,6 +172,15 @@ func init() {
 			env:      accessTokenEnv,
 			examples: []string{"delete", "delete --from proton Old", "delete --from both Old Older --no-confirm"},
 			run:      runDelete,
+		},
+		{
+			name:  "rename",
+			short: "Rename a filter locally and on Proton Mail",
+			long: "Renames a filter wherever it exists. On Proton it keeps its place and\n" +
+				"status. In a terminal with no names, asks which filter and its new name.",
+			env:      accessTokenEnv,
+			examples: []string{"rename", "rename Spam Junk", "rename Spam Junk --no-confirm"},
+			run:      runRename,
 		},
 		{
 			name:  "run",
@@ -199,10 +212,14 @@ func init() {
 				"--from local --to proton changes Proton Mail; every script is linted offline\n" +
 				"and checked by Proton first. --from proton --to local changes the files. A\n" +
 				"backup of the side being changed is saved first (see 'settings').\n\n" +
-				"--no-create, --no-update and --no-delete untick a kind of change;\n" +
+				"A filters.json beside the .sieve files holds what they can't, such as\n" +
+				"{\"order\": [\"a\", \"b\"], \"disabled\": [\"b\"]}. --to proton enables, disables\n" +
+				"and orders filters as it says; without it they are left alone. --to local\n" +
+				"writes it.\n\n" +
+				"--no-create, --no-update, --no-delete and --no-order untick a kind of change;\n" +
 				"--no-confirm skips the questions and makes the changes the flags allow.",
 			env:      accessTokenEnv,
-			examples: []string{"sync --from local --to proton", "sync --to local --dry-run", "sync --to proton --no-delete --no-confirm"},
+			examples: []string{"sync --from local --to proton", "sync --to local --dry-run --diff", "sync --to proton --dry-run --exit-code", "sync --to proton --no-delete --no-confirm"},
 			run:      runSync,
 		},
 		{
@@ -430,6 +447,8 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	switch c.path {
 	case "copy", "delete":
 		usage = "[name...] [flags]"
+	case "rename":
+		usage = "[<old> <new>] [flags]"
 	case "settings":
 		usage = "[<name> <value>] [flags]"
 	}
