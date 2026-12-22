@@ -3,6 +3,7 @@ package syncer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
@@ -91,5 +92,23 @@ func TestPlanToLocal_IgnoresLineEndings(t *testing.T) {
 	p, err := PlanToLocal(map[string]string{"a": "a;\r\nb;\r\n"}, map[string]api.Filter{"a": {Name: "a", Sieve: "a;\nb;"}})
 	if err != nil || !p.Empty() {
 		t.Errorf("plan = %+v, %v; want nothing to change", p, err)
+	}
+}
+
+func TestPlanToLocal_RefusesNamesDifferingInCase(t *testing.T) {
+	remote := map[string]api.Filter{"Spam": {Name: "Spam"}, "spam": {Name: "spam"}}
+	if _, err := PlanToLocal(nil, remote); err == nil {
+		t.Error("two names that are one file were accepted")
+	}
+}
+
+func TestApplyToLocal_NamesWhatFailed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.sieve"), []byte("mine;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ApplyToLocal(dir, &Plan{Creates: []Item{{Name: "a", Source: "keep;"}, {Name: "b", Source: "keep;"}}})
+	if err != nil || !slices.Equal(res.Failed, []string{"a"}) {
+		t.Fatalf("result = %+v, %v", res, err)
 	}
 }

@@ -92,6 +92,9 @@ func RefreshTokens(apiBase, uid, refreshToken string) (newAccessToken, newRefres
 	if result.AccessToken == "" {
 		return "", "", fmt.Errorf("token refresh succeeded but no access token was returned")
 	}
+	if result.RefreshToken == "" {
+		return "", "", fmt.Errorf("token refresh succeeded but no refresh token was returned")
+	}
 
 	return result.AccessToken, result.RefreshToken, nil
 }

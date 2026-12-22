@@ -15,8 +15,8 @@ import (
 	"github.com/johnforeland/proton-filter-cli/pkg/credentials"
 )
 
-// command is one command, or a group of them. The help, the menu and
-// dispatch all come from the commands table, so they can't drift apart.
+// command is one command. The help, the menu and dispatch all come from the
+// commands table, so they can't drift apart.
 type command struct {
 	name     string
 	short    string   // one line, for the command list
@@ -24,8 +24,6 @@ type command struct {
 	env      []envVar // environment variables it reads
 	examples []string // arguments after the program name
 	run      func(args []string) int
-	sub      []command // subcommands, if a command has any
-	path     string    // the full name; set by init
 }
 
 type envVar struct{ name, usage string }
@@ -120,7 +118,8 @@ func init() {
 				"(Proton Mail on a phone: Settings, then Sign in on another device). The code\n" +
 				"lasts 9 minutes. With --password, asks for username, password and, if the\n" +
 				"account uses one, a two-factor code instead.\n\n" +
-				"The session is saved to the profile, in the system keyring.",
+				"The session is saved to the profile, in the system keyring; one already\n" +
+				"there is ended.",
 			env: []envVar{
 				{"PROTON_USERNAME, PROTON_PASSWORD", "With --password: skip the username and password prompts"},
 			},
@@ -226,7 +225,9 @@ func init() {
 				"and orders filters as it says; without it they are left alone. --to local\n" +
 				"writes it.\n\n" +
 				"--no-create, --no-update, --no-delete and --no-order untick a kind of change;\n" +
-				"--no-confirm skips the questions and makes the changes the flags allow.",
+				"--no-confirm skips the questions and makes the changes the flags allow. If\n" +
+				"that would delete every filter on Proton because there are no local ones,\n" +
+				"it also needs --allow-empty.",
 			env:      accessTokenEnv,
 			examples: []string{"sync --from local --to proton", "sync --to local --dry-run --diff", "sync --to proton --dry-run --exit-code", "sync --to proton --no-delete --no-confirm"},
 			run:      runSync,
@@ -271,51 +272,26 @@ func init() {
 			run:      runInit,
 		},
 	}
-	var setPaths func(cs []command, prefix string)
-	setPaths = func(cs []command, prefix string) {
-		for i := range cs {
-			cs[i].path = strings.TrimSpace(prefix + " " + cs[i].name)
-			setPaths(cs[i].sub, cs[i].path)
-		}
-	}
-	setPaths(commands, "")
 }
 
 func prog() string { return filepath.Base(os.Args[0]) }
 
-// lookup finds a command by its full name, such as "sync".
-func lookup(path string) *command {
-	cs := commands
-	var found *command
-	for _, name := range strings.Fields(path) {
-		found = nil
-		for i := range cs {
-			if cs[i].name == name {
-				found = &cs[i]
-			}
-		}
-		if found == nil {
-			return nil
-		}
-		cs = found.sub
-	}
-	return found
-}
-
-// commandFor finds the command a command line runs, ignoring its flags.
-func commandFor(args []string) *command {
-	var words []string
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			words = append(words, a)
-		}
-	}
-	for n := len(words); n > 0; n-- {
-		if c := lookup(strings.Join(words[:n], " ")); c != nil {
-			return c
+// lookup finds a command by its name, such as "sync".
+func lookup(name string) *command {
+	for i := range commands {
+		if commands[i].name == name {
+			return &commands[i]
 		}
 	}
 	return nil
+}
+
+// commandFor finds the command a command line runs.
+func commandFor(args []string) *command {
+	if len(args) == 0 {
+		return nil
+	}
+	return lookup(args[0])
 }
 
 func dispatch(args []string) int {
@@ -343,7 +319,11 @@ func dispatch(args []string) int {
 		fmt.Fprintf(os.Stderr, "That command has moved: run '%s %s'.\n", prog(), hint)
 		return 1
 	}
-	return run(commands, "", args)
+	if c := commandFor(args); c != nil {
+		return c.run(args[1:])
+	}
+	fmt.Fprintf(os.Stderr, "unknown command %q for %q\n\nRun '%s --help' for a list of commands.\n", args[0], prog(), prog())
+	return 1
 }
 
 // movedTo says what replaced a command that no longer exists, or "".
@@ -371,35 +351,6 @@ func movedTo(args []string) string {
 	return ""
 }
 
-// run runs the command args name from cs; group is the group's full name,
-// or "" at the top.
-func run(cs []command, group string, args []string) int {
-	for i := range cs {
-		c := &cs[i]
-		if c.name != args[0] {
-			continue
-		}
-		if len(args) > 1 {
-			for j := range c.sub {
-				if c.sub[j].name == args[1] {
-					return run(c.sub, c.path, args[1:])
-				}
-			}
-		}
-		if c.run != nil {
-			return c.run(args[1:])
-		}
-		if len(args) == 1 || args[1] == "-h" || args[1] == "--help" {
-			printGroupHelp(d.helpOut, c)
-			return 0
-		}
-		return run(c.sub, c.path, args[1:])
-	}
-	where := strings.TrimSpace(prog() + " " + group)
-	fmt.Fprintf(os.Stderr, "unknown command %q for %q\n\nRun '%s --help' for a list of commands.\n", args[0], where, where)
-	return 1
-}
-
 func printHelp(w io.Writer) {
 	p := prog()
 	fmt.Fprintf(w, "Sync local Sieve files to Proton Mail filters.\n\n")
@@ -424,25 +375,6 @@ func printCommands(w io.Writer, cs []command) {
 	tw.Flush()
 }
 
-func printGroupHelp(w io.Writer, c *command) {
-	p := prog()
-	fmt.Fprintf(w, "%s.\n\n", c.short)
-	if c.long != "" {
-		fmt.Fprintf(w, "%s\n\n", c.long)
-	}
-	fmt.Fprintf(w, "USAGE\n  %s %s <command> [flags]\n\n", p, c.path)
-	fmt.Fprintf(w, "AVAILABLE COMMANDS\n")
-	printCommands(w, c.sub)
-	fmt.Fprintf(w, "\nINHERITED FLAGS\n  -h, --help  Show help for command\n")
-	if len(c.examples) > 0 {
-		fmt.Fprintf(w, "\nEXAMPLES\n")
-		for _, e := range c.examples {
-			fmt.Fprintf(w, "  $ %s %s\n", p, e)
-		}
-	}
-	fmt.Fprintf(w, "\nLEARN MORE\n  Use `%s %s <command> --help` for more information about a command.\n", p, c.path)
-}
-
 // inherited are the flags every command has.
 var inherited = map[string]bool{"profile": true, "credentials-file": true}
 
@@ -453,7 +385,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 		fmt.Fprintf(w, "%s\n\n", c.long)
 	}
 	usage := "[flags]"
-	switch c.path {
+	switch c.name {
 	case "copy", "delete", "run":
 		usage = "[name...] [flags]"
 	case "rename":
@@ -461,11 +393,7 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	case "settings":
 		usage = "[<name> <value>] [flags]"
 	}
-	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.path, usage)
-	if len(c.sub) > 0 {
-		fmt.Fprintf(w, "\nAVAILABLE COMMANDS\n")
-		printCommands(w, c.sub)
-	}
+	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.name, usage)
 
 	var own, common []*flag.Flag
 	fs.VisitAll(func(f *flag.Flag) {
@@ -583,7 +511,7 @@ func runMenu() int {
 		if !ok {
 			return 0
 		}
-		chosen := chosenItem(menu, i)
+		chosen := menu[i]
 		focus = chosen.label
 		if chosen.act == "profile" {
 			d.activeProfile = chooseProfile(d.activeProfile)
@@ -605,9 +533,6 @@ func runMenu() int {
 		d.waitForKey()
 	}
 }
-
-// chosenItem is the menu item behind row i of menuRows.
-func chosenItem(items []menuItem, i int) menuItem { return items[i] }
 
 // ---- spinner ----
 

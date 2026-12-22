@@ -55,3 +55,28 @@ func TestStateSave_Link(t *testing.T) {
 		t.Errorf("target = %q", got)
 	}
 }
+
+// A write replaces the file whole, so a crash can't leave half a script.
+func TestWriteFile_ReplacesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	file, before := filepath.Join(dir, "a.sieve"), filepath.Join(dir, "before")
+	writeFile(t, dir, "a.sieve", "old")
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, before); err != nil {
+		t.Skip(err)
+	}
+	if err := WriteFile(dir, "a", "new;"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(before); string(got) != "old" {
+		t.Errorf("the file was rewritten in place: %q", got)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, %v; want it kept", fi.Mode(), err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("left behind: %v", entries)
+	}
+}

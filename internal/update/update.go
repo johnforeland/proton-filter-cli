@@ -4,6 +4,7 @@ package update
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -187,7 +188,7 @@ func Install(c *http.Client, rel Release, goos, goarch, exe string) error {
 // replace swaps the binary at exe for the one in the tar.gz archive, by
 // writing it next to exe and renaming it over.
 func replace(exe string, archive []byte) error {
-	zr, err := gzip.NewReader(strings.NewReader(string(archive)))
+	zr, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return err
 	}

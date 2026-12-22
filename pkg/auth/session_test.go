@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -145,5 +146,27 @@ func TestRefreshTokens_RotatesRefreshToken(t *testing.T) {
 	}
 	if refresh != "refresh-v2" {
 		t.Errorf("refresh: want refresh-v2, got %q", refresh)
+	}
+}
+
+func TestRefreshTokens_EmptyRefreshToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Code":1000,"AccessToken":"access"}`))
+	}))
+	defer srv.Close()
+	if _, _, err := RefreshTokens(srv.URL, "uid", "token"); err == nil {
+		t.Error("an answer with no refresh token was accepted")
+	}
+}
+
+func TestRefreshTokens_CleansTheMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"Code":1,"Error":"no\u001b[2Jpe"}`))
+	}))
+	defer srv.Close()
+	_, _, err := RefreshTokens(srv.URL, "uid", "token")
+	if err == nil || strings.ContainsRune(err.Error(), 0x1b) {
+		t.Errorf("err = %q", err)
 	}
 }

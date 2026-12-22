@@ -16,6 +16,7 @@ import (
 	srp "github.com/ProtonMail/go-srp"
 
 	"github.com/johnforeland/proton-filter-cli/internal/protonhttp"
+	"github.com/johnforeland/proton-filter-cli/internal/safetext"
 )
 
 const srpBitLength = 2048
@@ -272,7 +273,7 @@ func responseError(what string, status, code int, message string, details *human
 		}
 		return hv
 	}
-	if message != "" {
+	if message = safetext.Clean(message); message != "" {
 		return fmt.Errorf("%s (code %d): %s", what, code, message)
 	}
 	return fmt.Errorf("%s: HTTP %d", what, status)

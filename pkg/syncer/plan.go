@@ -2,10 +2,12 @@ package syncer
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -67,10 +69,15 @@ func PlanToProton(local map[string]string, client FilterClient) (*Plan, error) {
 // filter's name can't be a file name.
 func PlanToLocal(local map[string]string, remote map[string]api.Filter) (*Plan, error) {
 	p := &Plan{}
+	folded := map[string]string{}
 	for _, n := range slices.Sorted(maps.Keys(remote)) {
 		if _, err := sieve.FileName(n); err != nil {
 			return nil, err
 		}
+		if other, ok := folded[strings.ToLower(n)]; ok {
+			return nil, fmt.Errorf("filter names %q and %q differ only in case, so they can't both be files; rename one in Proton Mail", other, n)
+		}
+		folded[strings.ToLower(n)] = n
 		script, exists := local[n]
 		switch {
 		case !exists:
@@ -91,6 +98,8 @@ func PlanToLocal(local map[string]string, remote map[string]api.Filter) (*Plan, 
 type LocalResult struct {
 	Created, Updated, Deleted int
 	Errors                    []error
+	// Failed is the names of the filters whose change didn't happen.
+	Failed []string
 }
 
 // ApplyToLocal makes the plan's changes in dir, creating it if needed,
@@ -113,6 +122,7 @@ func ApplyToLocal(dir string, p *Plan) (*LocalResult, error) {
 		for _, it := range items {
 			if err := do(it); err != nil {
 				res.Errors = append(res.Errors, err)
+				res.Failed = append(res.Failed, it.Name)
 				continue
 			}
 			*done++

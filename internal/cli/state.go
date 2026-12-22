@@ -65,6 +65,21 @@ func (b both) withStatus(c backup.Change, side string) backup.Change {
 	return c
 }
 
+// keepFailed puts what next says about the failed filters back to what old
+// said: nothing about them changed.
+func keepFailed(next, old *sieve.State, failed []string) {
+	for _, n := range failed {
+		listed := old != nil && slices.Contains(old.Order, n)
+		switch {
+		case !listed:
+			next.Order = slices.DeleteFunc(next.Order, func(o string) bool { return o == n })
+		case !slices.Contains(next.Order, n):
+			next.Order = append(next.Order, n)
+		}
+		next.SetDisabled(n, old.IsDisabled(n))
+	}
+}
+
 // saveState writes filters.json if it says something new. A folder without
 // one doesn't get an empty one.
 func saveState(dir string, old, next *sieve.State) (saved bool, err error) {
