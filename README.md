@@ -95,7 +95,7 @@ A `filters.json` beside the `.sieve` files holds which filters are disabled and 
 
 ## Backups
 
-`sync`, `copy`, `delete` and `rename` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want, with `filters.json` to keep their status and order. Default is 10 backups stored.
+`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want, with `filters.json` to keep their status and order. Default is 10 backups stored.
 
 ## Profiles and settings
 

@@ -28,11 +28,10 @@ import (
 
 // Change is one filter a command changed on the backed-up side.
 type Change struct {
-	Name      string   `json:"name"`
-	Action    string   `json:"action"` // create, update, delete or rename
-	RenamedTo string   `json:"renamed_to,omitempty"`
-	Status    string   `json:"status,omitempty"` // enable or disable
-	Diff      []string `json:"diff"`             // git style; + only in the local file, - only on Proton
+	Name   string   `json:"name"`
+	Action string   `json:"action"`           // create, update or delete
+	Status string   `json:"status,omitempty"` // enable or disable
+	Diff   []string `json:"diff"`             // git style; + only in the local file, - only on Proton
 }
 
 // Event is what event.json holds.

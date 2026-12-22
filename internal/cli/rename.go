@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/johnforeland/proton-filter-cli/internal/backup"
 	"github.com/johnforeland/proton-filter-cli/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -34,11 +33,6 @@ func runRename(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	set, err := loadSettings(common.account())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
-		return 1
-	}
 	dir, ok := resolveDir(*filtersDir, common.account())
 	if !ok {
 		return 1
@@ -61,16 +55,11 @@ func runRename(args []string) int {
 	}
 
 	local, proton := b.inLocal(old), b.inRemote(old)
-	var sides []string
 	where := "locally and on Proton"
-	if local {
-		sides = append(sides, sideLocal)
-	} else {
+	switch {
+	case !local:
 		where = "on Proton only"
-	}
-	if proton {
-		sides = append(sides, sideProton)
-	} else {
+	case !proton:
 		where = "locally only"
 	}
 	change := []string{old + " → " + name}
@@ -78,7 +67,7 @@ func runRename(args []string) int {
 	if *dryRun {
 		fmt.Println(heading("Rename") + dim("  (dry run, nothing changed)"))
 		fmt.Println()
-		fmt.Println(strings.Join(blocksLines(blocks, updateColour), "\n"))
+		printBlocks(blocks, updateColour)
 		return 0
 	}
 	if !*noConfirm {
@@ -94,16 +83,6 @@ func runRename(args []string) int {
 			return 1
 		}
 	}
-	dirs := backups(set, sides)
-	events := map[string]event{}
-	for _, side := range sides {
-		events[side] = event{Event: "rename", Profile: common.account(), Side: side, FiltersDir: dir,
-			Changes: []backup.Change{{Name: old, Action: "rename", RenamedTo: name, Diff: []string{}}}}
-	}
-	if !writeBackups(set, dirs, b, events) {
-		return 1
-	}
-
 	exit := 0
 	// Proton goes first, keeping the filter's ID and so its place; the file
 	// follows only if that worked.
@@ -119,7 +98,6 @@ func runRename(args []string) int {
 		stopSpinner()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: renaming %q on Proton Mail: %v\n", old, err)
-			backedUp(dirs)
 			return 1
 		}
 		if off != nil {
@@ -131,9 +109,7 @@ func runRename(args []string) int {
 		if err := os.Rename(filepath.Join(dir, old+".sieve"), filepath.Join(dir, name+".sieve")); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			if proton {
-				done([]block{{"Renamed the following filter on Proton only:", change}}, updateColour, dirs)
-			} else {
-				backedUp(dirs)
+				printBlocks([]block{{"Renamed the following filter on Proton only:", change}}, updateColour)
 			}
 			return 1
 		}
@@ -146,8 +122,12 @@ func runRename(args []string) int {
 			exit = 1
 		}
 	}
-	done([]block{{"Renamed the following filter " + where + ":", change}}, updateColour, dirs)
+	printBlocks([]block{{"Renamed the following filter " + where + ":", change}}, updateColour)
 	return exit
+}
+
+func printBlocks(blocks []block, colour func(string) string) {
+	fmt.Println(strings.Join(blocksLines(blocks, colour), "\n"))
 }
 
 // checkRename refuses a rename that would fail or replace another filter.

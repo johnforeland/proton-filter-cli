@@ -175,6 +175,21 @@ func TestRename(t *testing.T) {
 	if !strings.Contains(plain(out), "- old → new") {
 		t.Errorf("output:\n%s", out)
 	}
+	noBackups(t)
+}
+
+func TestSync_NothingChosenMakesNoBackup(t *testing.T) {
+	signedIn(t)
+	dir := dirWith(t, map[string]string{"new": "keep;"})
+	out := stdout(t, func() {
+		if exit := runSync([]string{"--from", "local", "--to", "proton", "--no-create", "--no-delete", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+			t.Errorf("exit = %d", exit)
+		}
+	})
+	if !strings.Contains(out, "Nothing chosen") {
+		t.Errorf("output:\n%s", out)
+	}
+	noBackups(t)
 }
 
 func TestRename_DisabledStaysDisabled(t *testing.T) {

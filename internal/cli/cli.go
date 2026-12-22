@@ -177,8 +177,7 @@ func init() {
 			name:  "rename",
 			short: "Rename a filter locally and on Proton Mail",
 			long: "Renames a filter wherever it exists. On Proton it keeps its place and\n" +
-				"status. In a terminal with no names, asks which filter and its new name.\n" +
-				"A backup of each side that changes is saved first (see 'settings').",
+				"status. In a terminal with no names, asks which filter and its new name.",
 			env:      accessTokenEnv,
 			examples: []string{"rename", "rename Spam Junk", "rename Spam Junk --no-confirm"},
 			run:      runRename,
