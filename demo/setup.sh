@@ -37,7 +37,7 @@ esac
 ROOT="$HOME/proton-filter"
 mkdir -p "$APP" "$ROOT/filters"
 printf '{"root": "%s", "layout": "single"}\n' "$ROOT" >"$APP/config.json"
-cp "$DEMO_SRC"/demo/files/*.sieve "$ROOT/filters/"
+cp "$DEMO_SRC"/examples/*.sieve "$ROOT/filters/"
 
 export PROTON_CREDENTIALS_FILE="$DEMO_DIR/session.json"
 if [ "${1:-}" != "logged-out" ]; then

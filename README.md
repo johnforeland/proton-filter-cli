@@ -9,10 +9,10 @@ Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.r
 
 <img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, one diff is viewed, a dry run verifies them, and the sync is confirmed" />
 
-- One `.sieve` file per filter; the file name is the filter's name.
-- Every change is shown and asked about first, and each side is backed up before it changes.
-- Filters are linted offline before anything is sent.
-- Sign in with a QR code; sessions live in your system keyring.
+- One `.sieve` file per filter
+- Safe deployment with automatic backups before
+- Filters are linted before anything is sent
+- Sign in with a QR code and only keeping a refresh token, safely stored in system keyring.
 
 ## Installation
 
@@ -49,12 +49,6 @@ proton-filter list                                  # compare Proton with the fi
 proton-filter sync --from local --to proton         # make Proton match the files
 ```
 
-<img src="docs/demo-login.gif" width="800" alt="proton-filter login: a QR code is shown, and the session is saved once a signed-in Proton app approves it" />
-
-| `copy` | `delete` |
-|---|---|
-| <img src="docs/demo-copy.gif" width="400" alt="proton-filter copy: a diff is viewed side by side, a filter is ticked for Proton, and the copy is confirmed" /> | <img src="docs/demo-delete.gif" width="400" alt="proton-filter delete: two filters that only exist on Proton are ticked, and the delete is confirmed" /> |
-
 ## Commands
 
 | Command | Description |
@@ -73,38 +67,31 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `init` | Choose where filters and backups are stored |
 | `update` | Install the newest release |
 
+### Sync
+
 <img src="docs/demo-run.gif" width="800" alt="proton-filter run: All filters is ticked and the run on every email in every existing folder is confirmed" />
 
-## Status and order
+### Login
 
-A `filters.json` beside the `.sieve` files holds which filters are disabled and the order they run in:
+<img src="docs/demo-login.gif" width="800" alt="proton-filter login: a QR code is shown, and the session is saved once a signed-in Proton app approves it" />
 
-```json
-{
-  "order": ["vip-sender", "newsletters"],
-  "disabled": ["newsletters"]
-}
-```
+### Copy
 
-- `sync --to local` writes it.
-- `sync --to proton` enables, disables and orders filters as it says. Filters not in `order` go last. Without the file, status and order are left alone.
+<img src="docs/demo-copy.gif" alt="proton-filter copy: a diff is viewed side by side, a filter is ticked for Proton, and the copy is confirmed" />
+
+### Delete
+
+<img src="docs/demo-delete.gif" alt="proton-filter delete: two filters that only exist on Proton are ticked, and the delete is confirmed" />
+
+## Syncing and filter order
+
+- `sync --to local` sync all Proton filters to local files (1-to-1 copy).
+- `sync --to proton` sync all local filters to Proton (1-to-1 copy).
 - `copy` carries a filter's status, not the order.
 
-With no local filters, `sync --to proton` deletes every filter on Proton. It asks first; with `--no-confirm` it also needs `--allow-empty`.
-
-## Drift
-
-`list --exit-code` and `sync --dry-run --exit-code` exit with 0 when the sides match, 2 when they differ and 1 on an error. `--diff` prints the differences.
-
-## Backups
-
-`sync`, `copy` and `delete` will make a backup before any change. Run `backup` to list them and open one in Finder or Explorer, then copy back the filters you want, with `filters.json` to keep their status and order. Default is 10 backups stored.
-
-`copy` and `sync` read linked `.sieve` and `filters.json` files, but don't write through a symbolic link.
+A `filters.json` beside the `.sieve` files holds which filters are disabled and the order they run in. See [examples](/examples).
 
 ## Profiles and settings
-
-Every command takes `--profile <name>` (default `default`); each profile has its own session, filters, backups and `settings.json`. A profile is never chosen by an environment variable.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -112,9 +99,7 @@ Every command takes `--profile <name>` (default `default`); each profile has its
 | `backup-path` | `backups` in the profile's folder | Where backups are saved |
 | `backups-kept` | `10` | Backups kept per side (at least 1) |
 
-`init` picks the folder layout and never moves files.
-
-## Environment
+## Environment Variables
 
 | Variable | Description |
 |---|---|
@@ -122,15 +107,11 @@ Every command takes `--profile <name>` (default `default`); each profile has its
 | `PROTON_CREDENTIALS_FILE` | Keep sessions in this `0600` JSON file instead of the keyring (same as `--credentials-file`) |
 | `PROTON_UID`, `PROTON_ACCESS_TOKEN` | Use a short-lived token as is, without a saved session. For automated tests |
 
-## Sieve support
-
-Proton supports these extensions: `fileinto`, `imap4flags`, `environment`, `variables`, `relational`, `comparator-i;ascii-numeric`, `spamtest` and `include`. Any other `require` is rejected. See [examples/example.sieve](examples/example.sieve) and Proton's [Sieve filter guide](https://proton.me/support/sieve-advanced-custom-filters).
-
 ## Security
 
-Proton has no scoped API tokens, so any session can reach the whole account. This tool limits what it does instead: its API client only touches filters, your password is never stored, the saved refresh token is replaced on every use, and credentials are never printed. Refresh tokens are stored in your OS Keychain, and any program running as you can read the keyring. `logout` ends a profile's session; you can also revoke it any time under [Security settings](https://account.proton.me/u/0/mail/security).
+Proton has no scoped API tokens, so a session can reach the whole account. This tool only touches filters and never stores your password. The refresh token is kept in your system keyring, which any program running as you can read. End a session with `logout` or under [Security settings](https://account.proton.me/u/0/mail/security).
 
-The install script and `update` check downloads against the release's checksums. Set `PROTON_FILTER_VERIFY=1` when installing to also verify the checksums file's signature with `gh attestation verify`.
+The install script and `update` verify checksums. Set `PROTON_FILTER_VERIFY=1` when installing to also verify their signature.
 
 ## Go library
 
