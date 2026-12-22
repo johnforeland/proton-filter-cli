@@ -1,13 +1,14 @@
 package syncer
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 )
 
 // Action describes what the syncer will do for a given filter.
@@ -46,6 +47,10 @@ type Options struct {
 	NoCreate bool
 	// NoUpdate leaves filters whose script differs as they are.
 	NoUpdate bool
+	// State, when set, is the local filters.json: filters are made enabled or
+	// disabled as it says, and put in its order. The client must then be a
+	// StateClient.
+	State *sieve.State
 	// AllowEmpty lets Delete run with no local filters, which deletes every
 	// filter on the server. Without it, that is refused with ErrNothingToKeep.
 	AllowEmpty bool
@@ -61,14 +66,22 @@ type Change struct {
 	// Remote is the server's script before the change, for updates and
 	// deletes; Local is the local script, for creates and updates.
 	Remote, Local string
-	// Status is the server filter's status, which an update keeps.
-	Status int
+	// Status is the server filter's status before the change, and Want the one
+	// it should have after. They differ only with Options.State; a new filter
+	// has Want alone.
+	Status, Want int
 	// Err is set if applying the change failed.
 	Err error
 }
 
 // Result holds the complete outcome of a Sync call.
 type Result struct {
+	// KeepOrder leaves the server's order alone when the changes are applied.
+	KeepOrder bool
+	// current is the server's filters in the order they ran, and state the
+	// order they should run in.
+	current []api.Filter
+	state   *sieve.State
 	// Changes lists creates, updates and skips by name, followed by deletes
 	// and unmanaged filters by name. Deletes are applied before the rest.
 	Changes []Change
@@ -84,6 +97,15 @@ type FilterClient interface {
 	CreateFilter(name, sieve string) (*api.Filter, error)
 	UpdateFilter(id, name, sieve string, status int) (*api.Filter, error)
 	DeleteFilter(id string) error
+}
+
+// StateClient is a FilterClient that can also set status and order, which
+// Options.State needs.
+type StateClient interface {
+	FilterClient
+	CreateFilterWithStatus(name, sieve string, status int) (*api.Filter, error)
+	SetFilterEnabled(id string, enabled bool) error
+	SetFilterOrder(ids []string) error
 }
 
 // Sync reconciles local sieve files with the server state.
@@ -126,6 +148,9 @@ func Prepare(local map[string]string, remote []api.Filter, client FilterClient, 
 	if opts.wipes(local) {
 		return nil, ErrNothingToKeep
 	}
+	if _, ok := client.(StateClient); opts.State != nil && !ok {
+		return nil, errors.New("this client can't set the status and order that Options.State asks for")
+	}
 	remoteByName := make(map[string]api.Filter, len(remote))
 	for _, f := range remote {
 		if _, exists := remoteByName[f.Name]; exists {
@@ -137,19 +162,39 @@ func Prepare(local map[string]string, remote []api.Filter, client FilterClient, 
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Changes: changes}, nil
+	return &Result{Changes: changes, current: InOrder(remote), state: opts.State}, nil
+}
+
+// InOrder is the filters in the order they run.
+func InOrder(filters []api.Filter) []api.Filter {
+	out := slices.Clone(filters)
+	slices.SortFunc(out, func(a, b api.Filter) int {
+		return cmp.Or(cmp.Compare(a.Priority, b.Priority), cmp.Compare(a.Name, b.Name))
+	})
+	return out
 }
 
 // Apply makes the changes in r, without listing the server again. A change
-// that fails is recorded in it and the rest go on.
+// that fails is recorded in it and the rest go on. The order is set last,
+// when new filters have their IDs.
 func Apply(r *Result, client FilterClient) {
-	// Deletes go first, so they free room before anything is created: Proton's
-	// free plan allows one active filter, and renaming a file with Delete
-	// is a create plus a delete.
-	for _, deletes := range []bool{true, false} {
+	// Deletes and then disables go first, so they free room before anything is
+	// created or enabled: Proton's free plan allows one active filter, and
+	// renaming a file with Delete is a create plus a delete.
+	pass := func(c Change) int {
+		switch {
+		case c.Action == ActionDelete:
+			return 0
+		case c.Action == ActionUpdate && c.Want != c.Status && c.Want == api.StatusDisabled:
+			return 1
+		}
+		return 2
+	}
+	reorder := r.Order() != nil
+	for p := range 3 {
 		for i := range r.Changes {
 			c := &r.Changes[i]
-			if (c.Action == ActionDelete) != deletes {
+			if pass(*c) != p {
 				continue
 			}
 			if err := apply(c, client); err != nil {
@@ -158,11 +203,69 @@ func Apply(r *Result, client FilterClient) {
 			}
 		}
 	}
+	if !reorder {
+		return
+	}
+	// Order leaves out what failed: a filter that wasn't created has no ID.
+	ids := map[string]string{}
+	for _, f := range r.current {
+		ids[f.Name] = f.ID
+	}
+	for _, c := range r.Changes {
+		if c.Action == ActionCreate && c.Err == nil {
+			ids[c.Name] = c.ID
+		}
+	}
+	var order []string
+	for _, n := range r.state.Sort(r.names()) {
+		order = append(order, ids[n])
+	}
+	if c, ok := client.(StateClient); ok {
+		if err := c.SetFilterOrder(order); err != nil {
+			r.Errors = append(r.Errors, err)
+		}
+	}
+}
+
+// names is the server's filters as the changes leave them, in the order the
+// server has them: new ones go last.
+func (r *Result) names() []string {
+	gone := map[string]bool{}
+	var created []string
+	for _, c := range r.Changes {
+		switch {
+		case c.Action == ActionDelete && c.Err == nil:
+			gone[c.Name] = true
+		case c.Action == ActionCreate && c.Err == nil:
+			created = append(created, c.Name)
+		}
+	}
+	var out []string
+	for _, f := range r.current {
+		if !gone[f.Name] {
+			out = append(out, f.Name)
+		}
+	}
+	return append(out, created...)
+}
+
+// Order is the order applying r would put the filters in, or nil when it
+// leaves the server's order as it is.
+func (r *Result) Order() []string {
+	if r.KeepOrder || r.state == nil || len(r.state.Order) == 0 {
+		return nil
+	}
+	now := r.names()
+	if want := r.state.Sort(now); !slices.Equal(now, want) {
+		return want
+	}
+	return nil
 }
 
 // Only is the result with the kinds of change that aren't wanted left out.
+// Status counts as an update; see KeepOrder for the order.
 func (r *Result) Only(create, update, del bool) *Result {
-	out := &Result{}
+	out := &Result{KeepOrder: r.KeepOrder, current: r.current, state: r.state}
 	for _, c := range r.Changes {
 		if c.Action == ActionCreate && !create || c.Action == ActionUpdate && !update || c.Action == ActionDelete && !del {
 			continue
@@ -172,21 +275,35 @@ func (r *Result) Only(create, update, del bool) *Result {
 	return out
 }
 
-// Plan is the creates, updates and deletes of the result.
+// Plan is the creates, updates, deletes and order of the result.
 func (r *Result) Plan() *Plan {
-	p := &Plan{}
+	p := &Plan{Order: r.Order()}
 	for _, c := range r.Changes {
-		it := Item{c.Name, c.Local, c.Remote}
+		it := Item{Name: c.Name, Source: c.Local, Dest: c.Remote}
 		switch c.Action {
 		case ActionCreate:
+			if c.Want == api.StatusDisabled && r.state != nil {
+				it.Status = StatusDisable
+			}
 			p.Creates = append(p.Creates, it)
 		case ActionUpdate:
+			it.Status = statusChange(c.Status, c.Want)
 			p.Updates = append(p.Updates, it)
 		case ActionDelete:
 			p.Deletes = append(p.Deletes, it)
 		}
 	}
 	return p
+}
+
+func statusChange(from, to int) string {
+	switch {
+	case from == to:
+		return ""
+	case to == api.StatusDisabled:
+		return StatusDisable
+	}
+	return StatusEnable
 }
 
 // plan works out the changes in a stable order and checks the scripts they need.
@@ -197,26 +314,37 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 	)
 	for _, name := range slices.Sorted(maps.Keys(local)) {
 		f, exists := remote[name]
-		if exists && strings.TrimSpace(local[name]) == strings.TrimSpace(f.Sieve) {
+		// Without a state a filter keeps its status, and a new one is enabled.
+		want := api.StatusEnabled
+		switch {
+		case opts.State.IsDisabled(name):
+			want = api.StatusDisabled
+		case exists && opts.State == nil:
+			want = f.Status
+		}
+		sameScript := exists && sieve.Same(local[name], f.Sieve)
+		if sameScript && want == f.Status {
 			changes = append(changes, Change{Action: ActionSkip, Name: name, ID: f.ID})
 			continue
 		}
 		if exists && opts.NoUpdate {
-			changes = append(changes, Change{Action: ActionHeld, Name: name, ID: f.ID, Remote: f.Sieve, Local: local[name]})
+			changes = append(changes, Change{Action: ActionHeld, Name: name, ID: f.ID, Status: f.Status, Want: want, Remote: f.Sieve, Local: local[name]})
 			continue
 		}
 		if !exists && (opts.UpdateOnly || opts.NoCreate) {
 			changes = append(changes, Change{Action: ActionLocalOnly, Name: name, Local: local[name]})
 			continue
 		}
-		if err := client.ValidateSieve(local[name]); err != nil {
-			invalid = append(invalid, fmt.Errorf("check %q: %w", name, err))
+		if !sameScript {
+			if err := client.ValidateSieve(local[name]); err != nil {
+				invalid = append(invalid, fmt.Errorf("check %q: %w", name, err))
+			}
 		}
 		action := ActionCreate
 		if exists {
 			action = ActionUpdate
 		}
-		changes = append(changes, Change{Action: action, Name: name, ID: f.ID, Status: f.Status, Remote: f.Sieve, Local: local[name]})
+		changes = append(changes, Change{Action: action, Name: name, ID: f.ID, Status: f.Status, Want: want, Remote: f.Sieve, Local: local[name]})
 	}
 	if len(invalid) > 0 {
 		return nil, errors.Join(invalid...)
@@ -237,14 +365,26 @@ func plan(local map[string]string, remote map[string]api.Filter, client FilterCl
 func apply(c *Change, client FilterClient) error {
 	switch c.Action {
 	case ActionCreate:
-		created, err := client.CreateFilter(c.Name, c.Local)
+		var created *api.Filter
+		var err error
+		if sc, ok := client.(StateClient); ok && c.Want == api.StatusDisabled {
+			created, err = sc.CreateFilterWithStatus(c.Name, c.Local, c.Want)
+		} else {
+			created, err = client.CreateFilter(c.Name, c.Local)
+		}
 		if err != nil {
 			return err
 		}
 		c.ID = created.ID
 	case ActionUpdate:
-		_, err := client.UpdateFilter(c.ID, c.Name, c.Local, c.Status)
-		return err
+		if !sieve.Same(c.Local, c.Remote) {
+			if _, err := client.UpdateFilter(c.ID, c.Name, c.Local, c.Status); err != nil {
+				return err
+			}
+		}
+		if sc, ok := client.(StateClient); ok && c.Want != c.Status {
+			return sc.SetFilterEnabled(c.ID, c.Want == api.StatusEnabled)
+		}
 	case ActionDelete:
 		return client.DeleteFilter(c.ID)
 	}

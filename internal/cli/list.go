@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"github.com/johnforeland/proton-filter-cli/pkg/diff"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 	"maps"
 	"slices"
 
@@ -17,6 +18,7 @@ import (
 type both struct {
 	local  map[string]string
 	remote map[string]api.Filter
+	state  *sieve.State // the local filters.json, nil if there is none
 }
 
 func (b both) names() []string {
@@ -34,12 +36,16 @@ func (b both) inLocal(n string) bool  { _, ok := b.local[n]; return ok }
 func (b both) inRemote(n string) bool { _, ok := b.remote[n]; return ok }
 
 func (b both) differs(n string) bool {
-	return b.inLocal(n) && b.inRemote(n) && !same(b.local[n], b.remote[n].Sieve)
+	return b.inLocal(n) && b.inRemote(n) && (!same(b.local[n], b.remote[n].Sieve) || b.statusDiffers(n))
 }
 
 // openBoth reads the local files and the filters on Proton Mail.
 func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Client, bool) {
 	local, ok := loadLocal(dir, missingOK)
+	if !ok {
+		return both{}, nil, false
+	}
+	state, ok := loadState(dir)
 	if !ok {
 		return both{}, nil, false
 	}
@@ -51,7 +57,7 @@ func openBoth(common *commonFlags, dir string, missingOK bool) (both, *api.Clien
 	if !ok {
 		return both{}, nil, false
 	}
-	return both{local, remote}, client, true
+	return both{local, remote, state}, client, true
 }
 
 // sideBySide is a filter's two versions in two columns, Proton on the left.
@@ -72,6 +78,7 @@ func runList(args []string) int {
 	fs, common := newFlagSet("list")
 	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the filters-path setting)")
 	showDiffs := fs.Bool("diff", false, "Also print the differences, git style")
+	exitCode := fs.Bool("exit-code", false, "Exit with 2 if the two sides differ, and print the table")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
@@ -106,16 +113,31 @@ func runList(args []string) int {
 			l.state, l.diff = yellow("only on Proton"), countText("", b.remote[n].Sieve)
 		case !b.inRemote(n):
 			l.state, l.diff = yellow("only local"), countText(b.local[n], "")
-		case same(b.local[n], b.remote[n].Sieve):
+		case !b.differs(n):
 			l.state = dim("same")
+		case same(b.local[n], b.remote[n].Sieve):
+			word := "enabled"
+			if b.state.IsDisabled(n) {
+				word = "disabled"
+			}
+			l.state, l.diff = red("differs"), word+" locally"
 		default:
 			l.state, l.diff = red("differs"), countText(b.local[n], b.remote[n].Sieve)
 			differs = append(differs, n)
 		}
 		lines = append(lines, l)
 	}
+	order := ""
+	if now := protonNames(b.remote); !slices.Equal(now, b.state.Sort(now)) {
+		order = yellow("The order on Proton differs from " + sieve.StateFile + ".")
+	}
+	exit := 0
+	changed := func(n string) bool { return !b.inLocal(n) || !b.inRemote(n) || b.differs(n) }
+	if *exitCode && (order != "" || slices.ContainsFunc(names, changed)) {
+		exit = 2
+	}
 
-	if !d.interactive() {
+	if !d.interactive() || *exitCode {
 		var rows [][]string
 		for _, l := range lines {
 			rows = append(rows, []string{l.name, l.status, l.state, l.diff})
@@ -131,7 +153,10 @@ func runList(args []string) int {
 		} else if len(differs) > 0 {
 			fmt.Println(dim("\n+ only local, - only on Proton Mail. --diff shows the lines."))
 		}
-		return 0
+		if order != "" {
+			fmt.Println(order)
+		}
+		return exit
 	}
 
 	var rows [][]ui.Cell
@@ -143,7 +168,11 @@ func runList(args []string) int {
 			{Text: l.diff, Kind: ui.CellText},
 		})
 	}
-	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail"), ""}
+	header := []string{heading("Filters"), dim("+ only local, - only on Proton Mail")}
+	if order != "" {
+		header = append(header, order)
+	}
+	header = append(header, "")
 	at := ui.GridPos{}
 	for {
 		ev, _, ok := d.showGrid(header, []string{"Name", "Status", "Local", "Diff"}, rows, []ui.Row{{Text: "Back"}}, at)

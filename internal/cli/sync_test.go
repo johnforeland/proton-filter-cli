@@ -108,7 +108,7 @@ func TestSyncToProton_Screens(t *testing.T) {
 	for _, r := range choice.rows {
 		texts = append(texts, plain(r.Text))
 	}
-	want := []string{"Create 1 filter", "Update 0 filters", "Delete 1 filter that only exist in Proton", "", "Sync filters", "Verify with a dry-run", "Cancel"}
+	want := []string{"Create 1 filter", "Update 0 filters", "Delete 1 filter that only exist in Proton", "", "Sync filters", "Verify with a dry-run", "View changes", "Cancel"}
 	if !slices.Equal(texts, want) {
 		t.Errorf("rows = %q, want %q", texts, want)
 	}
@@ -224,7 +224,7 @@ func TestSyncToLocal_Screens(t *testing.T) {
 	if got := plain((*seen)[0].rows[2].Text); got != "Delete 1 filter that only exist locally" {
 		t.Errorf("delete row = %q", got)
 	}
-	if got := contents(t, dir); len(got) != 1 || got["old"] != "keep;\n" {
+	if got := contents(t, dir); len(got) != 2 || got["filters.json"] == "" || got["old"] != "keep;\n" {
 		t.Errorf("files = %q, want only old.sieve from Proton", got)
 	}
 	app, _ := d.appDir()
@@ -255,7 +255,7 @@ func TestBackups_KeepsTheNewest(t *testing.T) {
 	root := t.TempDir()
 	for i, stamp := range []string{"20261201-000000", "20261202-000000", "20261203-000000"} {
 		dir := filepath.Join(root, "proton", stamp)
-		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, event{Event: "sync"}); err != nil {
+		if err := writeBackup(dir, 2, map[string]string{"r": string(rune('a' + i))}, nil, event{Event: "sync"}); err != nil {
 			t.Fatal(err)
 		}
 	}

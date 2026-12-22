@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 
 	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
@@ -194,8 +195,8 @@ func runCopy(args []string) int {
 		}
 	}
 	// Filters that are the same on both sides need no copying.
-	plan.toProton = slices.DeleteFunc(plan.toProton, func(n string) bool { return b.inRemote(n) && same(b.local[n], b.remote[n].Sieve) })
-	plan.toLocal = slices.DeleteFunc(plan.toLocal, func(n string) bool { return b.inLocal(n) && same(b.local[n], b.remote[n].Sieve) })
+	plan.toProton = slices.DeleteFunc(plan.toProton, func(n string) bool { return b.inRemote(n) && !b.differs(n) })
+	plan.toLocal = slices.DeleteFunc(plan.toLocal, func(n string) bool { return b.inLocal(n) && !b.differs(n) })
 	if plan.empty() {
 		fmt.Println("Nothing to copy: the filters are the same on both sides.")
 		return 0
@@ -212,8 +213,13 @@ func runCopy(args []string) int {
 		for _, n := range plan.toProton {
 			subset[n] = b.local[n]
 		}
+		// A copy carries the filters' status, never the order.
+		var opts syncer.Options
+		if b.state != nil {
+			opts.State = &sieve.State{Disabled: b.state.Disabled}
+		}
 		spin("Checking scripts with Proton Mail…")
-		prepared, err = syncer.Prepare(subset, filterList(b.remote), client, syncer.Options{})
+		prepared, err = syncer.Prepare(subset, filterList(b.remote), client, opts)
 		stopSpinner()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: copy failed: %v\n", err)
@@ -307,6 +313,12 @@ func pickCopy(b both, only string) (copyPlan, bool) {
 		}
 		diff := ui.Cell{}
 		switch {
+		case b.differs(n) && same(b.local[n], b.remote[n].Sieve):
+			word := "enabled"
+			if b.remote[n].Status == api.StatusDisabled {
+				word = "disabled"
+			}
+			diff = ui.Cell{Text: word + " on Proton"}
 		case b.differs(n):
 			diff = ui.Cell{Kind: ui.CellButton, Text: "differs " + plain(countText(b.local[n], b.remote[n].Sieve)) + "  view"}
 		case b.inLocal(n) && b.inRemote(n):
@@ -376,6 +388,17 @@ func copyToLocal(b both, dir string, names []string) []string {
 			continue
 		}
 		copied = append(copied, n)
+	}
+	// The status goes into filters.json, if the folder has one.
+	if b.state != nil {
+		next := b.state.Clone()
+		for _, n := range copied {
+			next.SetDisabled(n, b.remote[n].Status == api.StatusDisabled)
+		}
+		if _, err := saveState(dir, b.state, next); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return nil
+		}
 	}
 	return copied
 }
@@ -533,6 +556,17 @@ func runDelete(args []string) int {
 		}
 		deleted.local = append(deleted.local, n)
 	}
+	exit := 0
+	if b.state != nil {
+		next := b.state.Clone()
+		for _, n := range deleted.local {
+			next.Remove(n)
+		}
+		if _, err := saveState(dir, b.state, next); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			exit = 1
+		}
+	}
 	for _, n := range plan.proton {
 		if err := client.DeleteFilter(b.remote[n].ID); err != nil {
 			fmt.Fprintf(os.Stderr, "error: deleting %q from Proton Mail: %v\n", n, err)
@@ -544,7 +578,7 @@ func runDelete(args []string) int {
 	if len(deleted.local) < len(plan.local) || len(deleted.proton) < len(plan.proton) {
 		return 1
 	}
-	return 0
+	return exit
 }
 
 // pickDelete shows the Local / Proton / Both grid. only limits the choice to

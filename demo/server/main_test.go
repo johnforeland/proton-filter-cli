@@ -36,6 +36,23 @@ func TestMockServesTheAPIClient(t *testing.T) {
 	if err := c.ApplyFilters([]string{"nope"}, false); err == nil {
 		t.Fatal("an unknown filter was applied")
 	}
+	if err := c.SetFilterEnabled(made.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	off, err := c.CreateFilterWithStatus("off", "x", api.StatusDisabled)
+	if err != nil || off.Status != api.StatusDisabled {
+		t.Fatalf("created disabled: %+v, %v", off, err)
+	}
+	if err := c.SetFilterOrder([]string{off.ID, made.ID, list[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	list, err = c.ListFilters()
+	if err != nil || list[0].Name != "off" || list[1].Status != api.StatusDisabled {
+		t.Fatalf("after disable and order: %+v, %v", list, err)
+	}
+	if err := c.DeleteFilter(off.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.DeleteFilter(made.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -142,7 +142,7 @@ func unchanged(client *api.Client, shown map[string]api.Filter) bool {
 		return false
 	}
 	same := maps.EqualFunc(shown, now, func(a, b api.Filter) bool {
-		return a.ID == b.ID && a.Status == b.Status && a.Sieve == b.Sieve
+		return a.ID == b.ID && a.Status == b.Status && a.Priority == b.Priority && a.Sieve == b.Sieve
 	})
 	if !same {
 		fmt.Fprintln(os.Stderr, "error: filters changed on Proton, so nothing was changed")

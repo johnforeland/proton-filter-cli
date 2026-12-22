@@ -147,6 +147,10 @@ func setup(t *testing.T, f *fakeAPI) {
 		}
 		_, _ = w.Write([]byte(`{"Code":1000,"Filter":{"ID":"1"}}`))
 	})
+	mux.HandleFunc("PUT /mail/v4/filters/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		f.calls = append(f.calls, r.PathValue("action"))
+		_, _ = w.Write([]byte(`{"Code":1000}`))
+	})
 	mux.HandleFunc("DELETE /mail/v4/filters/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, r.Method)
 		if f.failWrite == r.Method {

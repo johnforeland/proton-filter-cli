@@ -25,6 +25,7 @@ import (
 
 	"github.com/johnforeland/proton-filter-cli/pkg/api"
 	"github.com/johnforeland/proton-filter-cli/pkg/auth"
+	"github.com/johnforeland/proton-filter-cli/pkg/sieve"
 	"github.com/johnforeland/proton-filter-cli/pkg/syncer"
 )
 
@@ -355,6 +356,30 @@ func TestLive_FilterLifecycle(t *testing.T) {
 
 	expect("unmanaged", apply("unmanaged", map[string]string{}, syncer.Options{}), syncer.ActionUnmanaged)
 	onServer("unmanaged", script("two"))
+
+	// Status and order from filters.json.
+	scripts := map[string]string{name: script("two")}
+	apply("disable", scripts, syncer.Options{State: &sieve.State{Disabled: []string{name}}})
+	if f := l.find(name); f == nil || f.Status != api.StatusDisabled {
+		t.Fatalf("disable: %+v", f)
+	}
+	second := l.prefix + "second"
+	both := map[string]string{name: script("two"), second: script("one")}
+	// Both stay disabled, so this works on a plan with one active filter.
+	apply("order", both, syncer.Options{State: &sieve.State{Order: []string{second, name}, Disabled: []string{name, second}}})
+	filters := syncer.InOrder(l.snapshot())
+	if len(filters) != 2 || filters[0].Name != second || filters[1].Name != name {
+		t.Fatalf("order: %+v", filters)
+	}
+
+	// A rename keeps the filter's ID and status.
+	renamed := l.prefix + "renamed"
+	if exit := runRename([]string{second, renamed, "--no-confirm", "--filters-dir", l.writeDir(nil)}); exit != 0 {
+		t.Fatalf("rename exited %d", exit)
+	}
+	if f := l.find(renamed); f == nil || f.ID != filters[0].ID || f.Status != api.StatusDisabled {
+		t.Fatalf("rename: %+v", f)
+	}
 
 	// The sync command removes a filter that has no local file. This is a
 	// rename on a free plan: the delete must free the only slot before the
