@@ -26,7 +26,7 @@ func TestLogout(t *testing.T) {
 		t.Errorf("default = %+v, %v; want it gone", c, err)
 	}
 	if got := refreshToken(t, store, "test"); got != "test-token" {
-		t.Errorf("the other profile holds %q", got)
+		t.Errorf("the other account holds %q", got)
 	}
 
 	// Again: there is nothing to do, and nothing is sent.
@@ -56,7 +56,7 @@ func TestLogout_KeepsTheSessionWhenProtonFails(t *testing.T) {
 	store := credentials.Keyring{}
 	for name, c := range map[string]struct {
 		break_ func(*fakeAPI)
-		token  string // what the profile holds afterwards
+		token  string // what the account holds afterwards
 	}{
 		"unreachable":  {func(*fakeAPI) { d.apiBase = "http://127.0.0.1:1" }, "token"},
 		"revoke fails": {func(f *fakeAPI) { f.failRevoke = true }, "rotated"},
@@ -70,7 +70,7 @@ func TestLogout_KeepsTheSessionWhenProtonFails(t *testing.T) {
 				t.Errorf("exit = %d, want 1", exit)
 			}
 			if got := refreshToken(t, store, "default"); got != c.token {
-				t.Errorf("the profile holds %q, want %q", got, c.token)
+				t.Errorf("the account holds %q, want %q", got, c.token)
 			}
 		})
 	}

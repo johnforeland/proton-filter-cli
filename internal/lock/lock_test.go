@@ -7,13 +7,13 @@ import (
 	"time"
 )
 
-func TestProfile_OneAtATime(t *testing.T) {
+func TestAccount_OneAtATime(t *testing.T) {
 	dir := t.TempDir()
-	release, err := Profile(dir, "default")
+	release, err := Account(dir, "default")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := Profile(dir, "test")
+	other, err := Account(dir, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestProfile_OneAtATime(t *testing.T) {
 
 	got := make(chan func())
 	go func() {
-		second, err := Profile(dir, "default")
+		second, err := Account(dir, "default")
 		if err != nil {
 			t.Error(err)
 		}
@@ -29,7 +29,7 @@ func TestProfile_OneAtATime(t *testing.T) {
 	}()
 	select {
 	case <-got:
-		t.Fatal("two held the same profile's lock")
+		t.Fatal("two held the same account's lock")
 	case <-time.After(100 * time.Millisecond):
 	}
 	release()

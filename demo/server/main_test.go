@@ -77,6 +77,9 @@ func TestMockApprovesAQRLogin(t *testing.T) {
 	if shown == "" || creds.UID != "demo-uid" || creds.RefreshToken == "" {
 		t.Fatalf("shown %q, credentials %+v", shown, creds)
 	}
+	if name, err := auth.Username(srv.URL, creds.UID, creds.AccessToken); err != nil || name != "demo" {
+		t.Fatalf("user name = %q, %v", name, err)
+	}
 }
 
 // And what pkg/auth sends to sign out.

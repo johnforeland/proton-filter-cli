@@ -69,7 +69,7 @@ func TestBackup_KeepsStatus(t *testing.T) {
 	fixTime(t)
 	dir := dirWith(t, map[string]string{})
 	stdout(t, func() { runDelete([]string{"--from", "proton", "old", "--no-confirm", "--filters-dir", dir}) })
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	backup := filepath.Join(app, "default", "backups", "proton", "20261220T143005Z")
 	if s := stateIn(t, backup); !s.IsDisabled("old") {
 		t.Errorf("the backup's filters.json = %+v", s)
@@ -182,7 +182,7 @@ func TestSync_NothingChosenMakesNoBackup(t *testing.T) {
 	signedIn(t)
 	dir := dirWith(t, map[string]string{"new": "keep;"})
 	out := stdout(t, func() {
-		if exit := runSync([]string{"--from", "local", "--to", "proton", "--no-create", "--no-delete", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+		if exit := runSync([]string{"--to", "proton", "--no-create", "--no-delete", "--no-confirm", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})

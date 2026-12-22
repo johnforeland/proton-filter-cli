@@ -7,7 +7,7 @@
 
 Keep your [Proton Mail](https://proton.me/mail) filters as [Sieve](https://www.rfc-editor.org/rfc/rfc5228) files in a folder, and sync them in either direction.
 
-<img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --from local --to proton: the changes are listed, one diff is viewed, a dry run verifies them, and the sync is confirmed" />
+<img src="docs/demo-sync.gif" width="800" alt="proton-filter sync --to proton: the changes are listed, one diff is viewed, a dry run verifies them, and the sync is confirmed" />
 
 - One `.sieve` file per filter
 - Safe deployment with automatic backups before any change
@@ -40,14 +40,28 @@ Download and install a binary from [releases page](https://github.com/johnforela
 
 ## Quick start
 
+Start in the folder where you want your filters:
+
 ```bash
-proton-filter                                       # interactive menu
-proton-filter init                                  # where your .sieve files and backups live
-proton-filter login                                 # scan the QR code with the Proton app
-proton-filter copy --from proton --to local --all   # copy your existing filters to files
-proton-filter list                                  # compare Proton with the files
-proton-filter sync --from local --to proton         # make Proton match the files
+proton-filter login                 # scan the QR code with the Proton app
+proton-filter copy --to local --all # copy your existing filters to files
+proton-filter list                  # compare Proton with the files
+proton-filter sync --to proton      # make Proton match the files
+proton-filter                       # or use the menu
 ```
+
+## Accounts
+
+`login` makes a folder named after your Proton user name. Everything is kept there:
+
+```
+<account>/filters/   .sieve files and filters.json
+<account>/backups/   made before every change
+```
+
+Each folder with a `filters` folder inside is an account. With one, it is used; with several, you are asked, or pass `--account <name>`. `login --account <name>` picks the name yourself. `--filters-dir` and `--backup-dir` use other folders.
+
+Coming from v1: log in again, and copy your `.sieve` files into `<account>/filters/`.
 
 ## Commands
 
@@ -62,12 +76,10 @@ proton-filter sync --from local --to proton         # make Proton match the file
 | `rename` | Rename a filter locally and on Proton |
 | `run` | Run filters on Proton on every email in every existing folder |
 | `backup` | Show the backups of each side; choose one to open its folder |
-| `sync` | Make one side match the other: `--from local --to proton`, or the opposite |
-| `settings` | Show or change where filters and backups are kept |
-| `init` | Choose where filters and backups are stored |
+| `sync` | Make one side match the other: `--to proton` or `--to local` |
 | `update` | Install the newest release |
 
-### Sync
+### Run
 
 <img src="docs/demo-run.gif" width="800" alt="proton-filter run: All filters is ticked and the run on every email in every existing folder is confirmed" />
 
@@ -85,19 +97,11 @@ proton-filter sync --from local --to proton         # make Proton match the file
 
 ## Syncing and filter order
 
-- `sync --to local` sync all Proton filters to local files (1-to-1 copy).
-- `sync --to proton` sync all local filters to Proton (1-to-1 copy).
+- `sync --to local` makes the local files match Proton.
+- `sync --to proton` makes Proton match the local files.
 - `copy` carries a filter's status, not the order.
 
-A `filters.json` beside the `.sieve` files holds which filters are disabled and the order they run in. See [examples](/examples).
-
-## Profiles and settings
-
-| Setting | Default | Description |
-|---|---|---|
-| `filters-path` | `filters` in the profile's folder | Where the `.sieve` files are; `--filters-dir` overrides it |
-| `backup-path` | `backups` in the profile's folder | Where backups are saved |
-| `backups-kept` | `10` | Backups kept per side (at least 1) |
+A `filters.json` beside the `.sieve` files holds which filters are disabled and the order they run in. See [examples](/examples). Ten backups are kept of each side.
 
 ## Environment Variables
 

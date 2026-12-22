@@ -59,7 +59,7 @@ func TestBackup_ListsAndOpens(t *testing.T) {
 	if strings.Join(cols, ",") != "Proton,local" {
 		t.Errorf("columns = %v", cols)
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	if want := filepath.Join(app, "default", "backups", "proton", "20261220T143005Z"); len(opened) != 1 || opened[0] != want {
 		t.Errorf("opened %v, want [%s]", opened, want)
 	}

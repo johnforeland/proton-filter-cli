@@ -129,6 +129,9 @@ func (s *store) handler() http.Handler {
 		return in, true
 	}
 
+	mux.HandleFunc("GET /core/v4/users", authed(func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, 200, map[string]any{"Code": 1000, "User": map[string]any{"Name": "demo"}})
+	}))
 	mux.HandleFunc("DELETE /auth/v4", authed(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"Code": 1000})
 	}))

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,8 +36,8 @@ var commands []command
 // printed before it runs.
 var menu = []menuItem{
 	{group: "sync"},
-	{label: "sync to proton", args: []string{"sync", "--from", "local", "--to", "proton"}, short: "Make Proton match local filters"},
-	{label: "sync local", args: []string{"sync", "--from", "proton", "--to", "local"}, short: "Make local filters match Proton"},
+	{label: "sync to proton", args: []string{"sync", "--to", "proton"}, short: "Make Proton match local filters"},
+	{label: "sync to local", args: []string{"sync", "--to", "local"}, short: "Make local filters match Proton"},
 	{},
 	{group: "manage"},
 	{label: "copy", args: []string{"copy"}, short: "Copy filters"},
@@ -52,10 +53,8 @@ var menu = []menuItem{
 	{group: "general"},
 	{label: "login", args: []string{"login"}},
 	{label: "logout", args: []string{"logout"}},
-	{label: "settings", args: []string{"settings"}},
-	{label: "init", args: []string{"init"}},
 	{label: "update", args: []string{"update"}},
-	{label: "profile", act: "profile"},
+	{label: "choose account", act: "account"},
 	{},
 	{label: "quit"},
 }
@@ -65,7 +64,7 @@ type menuItem struct {
 	group string   // a group title, such as "sync"
 	short string   // defaults to the command's short description
 	args  []string // the command line to run
-	act   string   // "profile" for an entry that isn't a command line
+	act   string   // "account" for an entry that isn't a command line
 }
 
 func (m menuItem) gap() bool { return m.label == "" && m.group == "" }
@@ -88,14 +87,18 @@ func menuRows(items []menuItem, focus string) []ui.Row {
 		width = max(width, len(m.label))
 	}
 	var rows []ui.Row
+	missing := missingSession()
 	for _, m := range items {
 		switch {
 		case m.gap():
 			rows = append(rows, ui.Row{})
 		case m.group != "":
 			rows = append(rows, ui.Row{Text: dim("[" + m.group + "]"), Title: true})
-		case m.act == "profile":
-			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch profile (now: "+d.activeProfile+")")), Focus: m.label == focus})
+		case m.act == "account":
+			now := cmp.Or(d.activeAccount, "none")
+			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, dim("Switch account (now: "+now+")")), Focus: m.label == focus})
+		case m.label == "login" && missing != "":
+			rows = append(rows, ui.Row{Text: fmt.Sprintf("%-*s  %s", width, m.label, yellow(missing)), Focus: m.label == focus})
 		case len(m.args) == 0:
 			rows = append(rows, ui.Row{Text: m.label, Focus: m.label == focus})
 		default:
@@ -106,7 +109,7 @@ func menuRows(items []menuItem, focus string) []ui.Row {
 }
 
 var accessTokenEnv = []envVar{
-	{"PROTON_UID, PROTON_ACCESS_TOKEN", "Use a short-lived access token instead of a profile, for automated tests. Nothing is refreshed or saved, and it can't be combined with --profile"},
+	{"PROTON_UID, PROTON_ACCESS_TOKEN", "Use a short-lived access token instead of a saved session, for automated tests. Nothing is refreshed or saved"},
 }
 
 func init() {
@@ -118,20 +121,21 @@ func init() {
 				"(Proton Mail on a phone: Settings, then Sign in on another device). The code\n" +
 				"lasts 9 minutes. With --password, asks for username, password and, if the\n" +
 				"account uses one, a two-factor code instead.\n\n" +
-				"The session is saved to the profile, in the system keyring; one already\n" +
-				"there is ended.",
+				"The account is named after its Proton user name, unless --account says\n" +
+				"otherwise: its folder is made here, and its session is saved in the system\n" +
+				"keyring under that name. A session already there is ended.",
 			env: []envVar{
 				{"PROTON_USERNAME, PROTON_PASSWORD", "With --password: skip the username and password prompts"},
 			},
-			examples: []string{"login", "login --profile test", "login --password"},
+			examples: []string{"login", "login --account work", "login --password"},
 			run:      runLogin,
 		},
 		{
 			name:  "logout",
 			short: "Sign out and delete the saved session",
-			long: "Ends the profile's session on Proton, then deletes it from the system keyring.\n" +
+			long: "Ends the account's session on Proton, then deletes it from the system keyring.\n" +
 				"If Proton can't be reached, the session is kept.",
-			examples: []string{"logout", "logout --profile test"},
+			examples: []string{"logout", "logout --account work"},
 			run:      runLogout,
 		},
 		{
@@ -139,8 +143,7 @@ func init() {
 			short: "Check local filters offline",
 			long: "Checks every .sieve file without signing in or using the network: syntax,\n" +
 				"Proton's extensions, and go-sieve's interpreter. Errors are printed as\n" +
-				"file:line:col. Also reads filters.json, if there is one. Accepts --profile\n" +
-				"like every command, but doesn't use it.",
+				"file:line:col. Also reads filters.json, if there is one.",
 			examples: []string{"lint", "lint --filters-dir ./filters"},
 			run:      runCheck,
 		},
@@ -164,10 +167,9 @@ func init() {
 				"Tick Local to copy a filter to Proton, or Proton to copy it to local; the\n" +
 				"Diff column opens the differences. A filter on both sides is replaced.\n\n" +
 				"With names or --all, copies those filters in the direction given by\n" +
-				"--from and --to. A backup of each side that changes is saved first (see\n" +
-				"'settings').",
+				"--to. A backup of each side that changes is saved first.",
 			env:      accessTokenEnv,
-			examples: []string{"copy", "copy --from proton --to local Spam Travel", "copy --from local --to proton --all --no-confirm"},
+			examples: []string{"copy", "copy --to local Spam Travel", "copy --to proton --all --no-confirm"},
 			run:      runCopy,
 		},
 		{
@@ -176,7 +178,7 @@ func init() {
 			long: "In a terminal with no names, shows a table of every filter on both sides.\n" +
 				"Tick where to delete each one: Local, Proton or Both.\n\n" +
 				"With names, deletes them from the side given by --from. A backup of each\n" +
-				"side that changes is saved first (see 'settings').",
+				"side that changes is saved first.",
 			env:      accessTokenEnv,
 			examples: []string{"delete", "delete --from proton Old", "delete --from both Old Older --no-confirm"},
 			run:      runDelete,
@@ -217,9 +219,9 @@ func init() {
 				"you tick what to do: create filters that only exist on the source side,\n" +
 				"update filters that differ, and delete filters that only exist on the side being\n" +
 				"changed. 'Verify with a dry-run' shows the result first.\n\n" +
-				"--from local --to proton changes Proton Mail; every script is linted offline\n" +
-				"and checked by Proton first. --from proton --to local changes the files. A\n" +
-				"backup of the side being changed is saved first (see 'settings').\n\n" +
+				"--to proton changes Proton Mail; every script is linted offline\n" +
+				"and checked by Proton first. --to local changes the files. A\n" +
+				"backup of the side being changed is saved first.\n\n" +
 				"A filters.json beside the .sieve files holds what they can't, such as\n" +
 				"{\"order\": [\"a\", \"b\"], \"disabled\": [\"b\"]}. --to proton enables, disables\n" +
 				"and orders filters as it says; without it they are left alone. --to local\n" +
@@ -229,20 +231,8 @@ func init() {
 				"that would delete every filter on Proton because there are no local ones,\n" +
 				"it also needs --allow-empty.",
 			env:      accessTokenEnv,
-			examples: []string{"sync --from local --to proton", "sync --to local --dry-run --diff", "sync --to proton --dry-run --exit-code", "sync --to proton --no-delete --no-confirm"},
+			examples: []string{"sync --to proton", "sync --to local --dry-run --diff", "sync --to proton --dry-run --exit-code", "sync --to proton --no-delete --no-confirm"},
 			run:      runSync,
-		},
-		{
-			name:  "settings",
-			short: "Show or change settings",
-			long: "Each profile has its own settings, filters and backups, in its own folder\n" +
-				"(--profile picks it; the default is 'default'):\n\n" +
-				"  filters-path   where the .sieve files are (--filters-dir overrides it)\n" +
-				"  backup-path    where backups are saved before changes\n" +
-				"  backups-kept   how many backups to keep per side (at least 1)\n\n" +
-				"With no arguments in a terminal, choose a setting to change.",
-			examples: []string{"settings", "settings filters-path ~/proton-filters", "settings backups-kept 20"},
-			run:      runSettings,
 		},
 		{
 			name:  "update",
@@ -259,17 +249,6 @@ func init() {
 			short:    "Show the version",
 			examples: []string{"version"},
 			run:      runVersion,
-		},
-		{
-			name:  "init",
-			short: "Choose where filters and backups are stored",
-			long: "Asks where filters and backups go: the app folder (the default) or a\n" +
-				"custom folder, for multiple profiles or for the default profile only.\n" +
-				"Each profile's settings.json sits next to its filters, with relative paths.\n\n" +
-				"Nothing is moved: init prints where your files were, and the command that\n" +
-				"goes back. It runs once the first time the menu opens in a terminal.",
-			examples: []string{"init", "init --app", "init --default-in ~/filters", "init --profiles-in ./config/proton"},
-			run:      runInit,
 		},
 	}
 }
@@ -337,14 +316,14 @@ func movedTo(args []string) string {
 	case "restore":
 		return "backup"
 	case "fetch":
-		return "copy --from proton --to local " + rest
+		return "copy --to local " + rest
 	case "sync":
 		if len(args) > 1 {
 			switch args[1] {
 			case "cloud":
-				return "sync --from local --to proton " + strings.Join(args[2:], " ")
+				return "sync --to proton " + strings.Join(args[2:], " ")
 			case "local":
-				return "sync --from proton --to local " + strings.Join(args[2:], " ")
+				return "sync --to local " + strings.Join(args[2:], " ")
 			}
 		}
 	}
@@ -359,7 +338,7 @@ func printHelp(w io.Writer) {
 	printCommands(w, commands)
 	fmt.Fprintf(w, "\nFLAGS\n  -h, --help  Show help for command\n\n")
 	fmt.Fprintf(w, "EXAMPLES\n")
-	for _, e := range []string{"login", "list", "copy", "sync --from local --to proton --dry-run", "sync --from proton --to local"} {
+	for _, e := range []string{"login", "list", "copy", "sync --to proton --dry-run", "sync --to local"} {
 		fmt.Fprintf(w, "  $ %s %s\n", p, e)
 	}
 	fmt.Fprintf(w, "\nLEARN MORE\n")
@@ -376,7 +355,7 @@ func printCommands(w io.Writer, cs []command) {
 }
 
 // inherited are the flags every command has.
-var inherited = map[string]bool{"profile": true, "credentials-file": true}
+var inherited = map[string]bool{"account": true, "credentials-file": true}
 
 func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 	p := prog()
@@ -390,8 +369,6 @@ func printCommandHelp(w io.Writer, c *command, fs *flag.FlagSet) {
 		usage = "[name...] [flags]"
 	case "rename":
 		usage = "[<old> <new>] [flags]"
-	case "settings":
-		usage = "[<name> <value>] [flags]"
 	}
 	fmt.Fprintf(w, "USAGE\n  %s %s %s\n", p, c.name, usage)
 
@@ -447,12 +424,12 @@ func printFlags(w io.Writer, flags []*flag.Flag, withHelp bool) {
 
 // ---- flags ----
 
-// commonFlags adds --profile and --credentials-file to a command.
+// commonFlags adds --account and --credentials-file to a command.
 type commonFlags struct {
 	name      string
 	allowArgs bool     // positional arguments, such as the filter names of copy
 	args      []string // the positional arguments, wherever among the flags
-	profile   string
+	account   string
 	file      string
 	set       map[string]bool
 }
@@ -462,7 +439,7 @@ func newFlagSet(name string) (*flag.FlagSet, *commonFlags) {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	c := &commonFlags{name: name}
-	fs.StringVar(&c.profile, "profile", "default", "Use the session saved under `name`")
+	fs.StringVar(&c.account, "account", "", "Use the account `name` (default: the one in this folder)")
 	fs.StringVar(&c.file, "credentials-file", "", "Keep sessions in this JSON `file` instead of the system keyring (or PROTON_CREDENTIALS_FILE)")
 	return fs, c
 }
@@ -489,7 +466,9 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 		if c.file == "" {
 			c.file = os.Getenv("PROTON_CREDENTIALS_FILE")
 		}
-		err = credentials.CheckProfile(c.profile)
+		if c.set["account"] {
+			err = credentials.CheckAccount(c.account)
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\nRun '%s %s --help' for usage.\n", err, prog(), c.name)
@@ -503,9 +482,15 @@ func (c *commonFlags) parse(fs *flag.FlagSet, args []string) (int, bool) {
 // runMenu shows the menu until the person quits. After a command finishes
 // it comes back to the menu, on the same entry.
 func runMenu() int {
-	firstRun()
-	d.activeProfile = startProfile()
+	name, ok := startAccount()
+	if !ok {
+		return 0
+	}
+	d.activeAccount = name
 	focus := ""
+	if name == "" {
+		focus = "login"
+	}
 	for {
 		i, _, ok := d.showScreen(nil, menuRows(menu, focus))
 		if !ok {
@@ -513,14 +498,18 @@ func runMenu() int {
 		}
 		chosen := menu[i]
 		focus = chosen.label
-		if chosen.act == "profile" {
-			d.activeProfile = chooseProfile(d.activeProfile)
+		if chosen.act == "account" {
+			if _, names, err := accounts(); err == nil && len(names) > 0 {
+				if name, ok := chooseAccount(names, d.activeAccount); ok {
+					d.activeAccount = name
+				}
+			}
 			continue
 		}
 		if len(chosen.args) == 0 {
 			return 0 // quit
 		}
-		args := withProfile(chosen.args)
+		args := withAccount(chosen.args)
 		fmt.Fprintf(os.Stderr, "$ %s %s\n\n", prog(), strings.Join(args, " "))
 		d.skipPause = false
 		dispatch(args)

@@ -64,22 +64,22 @@ func lintCopy(dir string, local map[string]string, names []string) bool {
 func runCopy(args []string) int {
 	fs, common := newFlagSet("copy")
 	common.allowArgs = true
-	from := fs.String("from", "", "Copy from `side`: local or proton")
 	to := fs.String("to", "", "Copy to `side`: local or proton")
-	all := fs.Bool("all", false, "Copy every filter on the --from side")
+	all := fs.Bool("all", false, "Copy every filter of the other side")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
-	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the account's filters folder)")
+	backupRoot := fs.String("backup-dir", "", "Keep backups in `dir` (default: the account's backups folder)")
 	skipCheck := fs.Bool("skip-lint", false, "With --to proton: skip the offline lint; Proton still checks every script")
 	noConfirm := fs.Bool("no-confirm", false, "Don't ask before copying")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	src, dst, err := direction(*from, *to)
+	src, dst, err := direction(*to)
 	wanted := unique(common.args)
 	switch {
 	case err != nil:
 	case (len(wanted) > 0 || *all) && src == "":
-		err = fmt.Errorf("choose a direction: --from local --to proton, or --from proton --to local")
+		err = fmt.Errorf("choose where to copy to: --to proton or --to local")
 	case len(wanted) == 0 && !*all && !d.interactive():
 		err = fmt.Errorf("name the filters to copy, or pass --all")
 	case *all && len(wanted) > 0:
@@ -89,7 +89,7 @@ func runCopy(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	set, dir, ok := loadContext(common, *filtersDir)
+	root, dir, ok := loadContext(common, *filtersDir, *backupRoot)
 	if !ok {
 		return 1
 	}
@@ -162,7 +162,7 @@ func runCopy(args []string) int {
 	blocks := plan.blocks(func(f, from, to string) string {
 		return "Copy the following " + f + " from " + from + " → " + to + ":"
 	})
-	dirs := backups(set, plan.sides())
+	dirs := backups(root, plan.sides())
 	if *dryRun {
 		fmt.Println(heading("Copy") + dim("  (dry run, nothing changed)"))
 		fmt.Println()
@@ -181,7 +181,7 @@ func runCopy(args []string) int {
 			return 1
 		}
 	}
-	if !writeBackups(set, dirs, b, copyEvents(b, plan, common.account(), dir)) {
+	if !writeBackups(dirs, b, copyEvents(b, plan, common.account, dir)) {
 		return 1
 	}
 

@@ -5,7 +5,7 @@
 # Builds the demo binary (it can reach only the mock server on 127.0.0.1) and
 # the mock server, starts the server, and leaves the shell with a throwaway home
 # folder, a fake session, and sample filters. Nothing real is read or changed:
-# no keyring, no real profile, no Proton.
+# no keyring, no real account, no Proton.
 set -e
 DEMO_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEMO_DIR="$(mktemp -d /tmp/pf.XXXX)"
@@ -29,19 +29,14 @@ done
 	-o "$DEMO_DIR/bin/proton-filter" ./cmd/proton-filter)
 
 export HOME="$DEMO_DIR/home"
-unset XDG_CONFIG_HOME PROTON_ACCESS_TOKEN PROTON_UID PROTON_USERNAME PROTON_PASSWORD
-case "$(uname)" in
-Darwin) APP="$HOME/Library/Application Support/proton-filter" ;;
-*) APP="$HOME/.config/proton-filter" ;;
-esac
-ROOT="$HOME/proton-filter"
-mkdir -p "$APP" "$ROOT/filters"
-printf '{"root": "%s", "layout": "single"}\n' "$ROOT" >"$APP/config.json"
-cp "$DEMO_SRC"/examples/*.sieve "$ROOT/filters/"
+unset XDG_CONFIG_HOME XDG_CACHE_HOME PROTON_ACCESS_TOKEN PROTON_UID PROTON_USERNAME PROTON_PASSWORD
 
 export PROTON_CREDENTIALS_FILE="$DEMO_DIR/session.json"
 if [ "${1:-}" != "logged-out" ]; then
-	printf '{"profiles": {"default": {"uid": "demo-uid", "refresh_token": "demo-refresh-0"}}}\n' >"$PROTON_CREDENTIALS_FILE"
+	# One account, "demo", with sample filters; logging in makes it otherwise.
+	mkdir -p "$HOME/demo/filters"
+	cp "$DEMO_SRC"/examples/*.sieve "$HOME/demo/filters/"
+	printf '{"accounts": {"demo": {"uid": "demo-uid", "refresh_token": "demo-refresh-0"}}}\n' >"$PROTON_CREDENTIALS_FILE"
 	chmod 600 "$PROTON_CREDENTIALS_FILE"
 fi
 

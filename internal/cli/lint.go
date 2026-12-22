@@ -18,11 +18,14 @@ import (
 
 func runCheck(args []string) int {
 	fs, common := newFlagSet("lint")
-	filtersDir := fs.String("filters-dir", "", "Read .sieve files from `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Read .sieve files from `dir` (default: the account's filters folder)")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := *filtersDir, true
+	if dir == "" {
+		dir, ok = filtersFolder(common, "")
+	}
 	if !ok {
 		return 1
 	}

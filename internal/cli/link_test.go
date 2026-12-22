@@ -16,7 +16,7 @@ func TestCopy_ToLocalDoesNotWriteThroughLinks(t *testing.T) {
 		t.Skip(err)
 	}
 	stdout(t, func() {
-		if exit := runCopy([]string{"--from", "proton", "--to", "local", "old", "--no-confirm", "--filters-dir", dir}); exit != 1 {
+		if exit := runCopy([]string{"--to", "local", "old", "--no-confirm", "--filters-dir", dir}); exit != 1 {
 			t.Errorf("exit = %d, want 1", exit)
 		}
 	})

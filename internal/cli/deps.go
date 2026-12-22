@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/johnforeland/proton-filter-cli/v2/internal/lock"
 	"github.com/johnforeland/proton-filter-cli/v2/internal/ui"
 	"github.com/johnforeland/proton-filter-cli/v2/internal/update"
 	"github.com/johnforeland/proton-filter-cli/v2/pkg/api"
@@ -14,7 +15,7 @@ import (
 )
 
 // deps is everything the commands reach outside themselves for: the terminal,
-// the keyring, the clock, the app folder, Proton's address. Production uses
+// the keyring, the clock, the current folder, Proton's address. Production uses
 // defaultDeps; tests replace single fields to answer for the person, point
 // at a local server or fix the time. It also holds the run's own state.
 type deps struct {
@@ -23,7 +24,9 @@ type deps struct {
 	version     string // this build's release version, or "dev"
 	exePath     func() (string, error)
 	httpClient  *http.Client
-	appDir      func() (string, error)
+	cwd         func() (string, error) // where the accounts are
+	lockDir     func() (string, error)
+	username    func(apiBase, uid, accessToken string) (string, error)
 	newKeyring  func() credentials.Store
 	loginWithQR func(apiBase string, show auth.ShowCodeFunc) (*auth.Credentials, error)
 	now         func() time.Time
@@ -34,8 +37,6 @@ type deps struct {
 	interactive func() bool
 	waitForKey  func()
 	readLine    func(prompt string) (string, error)
-	readPath    func(prompt string) (string, error)
-	readSetting func(prompt string, path bool) (string, bool)
 	showScreen  func(header []string, rows []ui.Row) (int, []ui.Row, bool)
 	showLive    func(header func([]ui.Row) []string, rows []ui.Row) (int, []ui.Row, bool)
 	openFolder  func(dir string) error
@@ -46,34 +47,33 @@ type deps struct {
 
 	// State of the run.
 	skipPause     bool   // a cancelled command: the menu comes straight back
-	activeProfile string // the profile the menu runs its commands with
+	activeAccount string // the account the menu runs its commands with
 }
 
 func defaultDeps() deps {
 	return deps{
-		apiBase:       api.DefaultAPIBase,
-		githubBase:    update.DefaultAPIBase,
-		version:       buildVersion(),
-		exePath:       defaultExePath,
-		httpClient:    &http.Client{Timeout: 2 * time.Minute},
-		appDir:        defaultAppDir,
-		newKeyring:    func() credentials.Store { return credentials.Keyring{} },
-		loginWithQR:   auth.LoginWithQR,
-		now:           time.Now,
-		helpOut:       os.Stdout,
-		colour:        ui.StdoutStyler().On,
-		interactive:   ui.Interactive,
-		waitForKey:    ui.WaitForKey,
-		readLine:      ui.ReadLine,
-		readPath:      defaultReadPath,
-		readSetting:   defaultReadSetting,
-		showScreen:    ui.Show,
-		showLive:      ui.ShowLive,
-		openFolder:    openInFileManager,
-		showBox:       defaultShowBox,
-		showGrid:      defaultShowGrid,
-		spinner:       &ui.Spinner{},
-		activeProfile: "default",
+		apiBase:     api.DefaultAPIBase,
+		githubBase:  update.DefaultAPIBase,
+		version:     buildVersion(),
+		exePath:     defaultExePath,
+		httpClient:  &http.Client{Timeout: 2 * time.Minute},
+		cwd:         os.Getwd,
+		lockDir:     lock.Dir,
+		username:    auth.Username,
+		newKeyring:  func() credentials.Store { return credentials.Keyring{} },
+		loginWithQR: auth.LoginWithQR,
+		now:         time.Now,
+		helpOut:     os.Stdout,
+		colour:      ui.StdoutStyler().On,
+		interactive: ui.Interactive,
+		waitForKey:  ui.WaitForKey,
+		readLine:    ui.ReadLine,
+		showScreen:  ui.Show,
+		showLive:    ui.ShowLive,
+		openFolder:  openInFileManager,
+		showBox:     defaultShowBox,
+		showGrid:    defaultShowGrid,
+		spinner:     &ui.Spinner{},
 	}
 }
 

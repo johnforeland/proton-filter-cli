@@ -30,12 +30,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 		if exit := dispatch(args); exit != 0 {
 			t.Errorf("%v: exit = %d, want 0", args, exit)
 		}
-		for _, name := range []string{"login", "logout", "lint", "list", "copy", "delete", "sync", "settings", "update", "version"} {
+		for _, name := range []string{"login", "logout", "lint", "list", "copy", "delete", "sync", "update", "version"} {
 			if !strings.Contains(buf.String(), "  "+name+":") {
 				t.Errorf("%v: %s is missing from\n%s", args, name, buf)
 			}
 		}
-		for _, gone := range []string{"  check:", "  filter:", "  current:", "  fetch:"} {
+		for _, gone := range []string{"  settings:", "  init:", "  check:", "  filter:", "  current:", "  fetch:"} {
 			if strings.Contains(buf.String(), gone) {
 				t.Errorf("%v: %q is still listed", args, gone)
 			}
@@ -46,13 +46,12 @@ func TestHelp_ListsEveryCommand(t *testing.T) {
 func TestHelp_PerCommand(t *testing.T) {
 	setup(t, &fakeAPI{})
 	want := map[string][]string{
-		"login":    {"--password", "PROTON_USERNAME"},
-		"lint":     {"--filters-dir <dir>"},
-		"list":     {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
-		"copy":     {"--from <side>", "--to <side>", "--all", "--dry-run", "--no-confirm", "--skip-lint", "--filters-dir <dir>"},
-		"delete":   {"--from <side>", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
-		"sync":     {"--from <side>", "--to <side>", "--dry-run", "--skip-lint", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>"},
-		"settings": {"filters-path", "backup-path", "backups-kept"},
+		"login":  {"--password", "PROTON_USERNAME"},
+		"lint":   {"--filters-dir <dir>"},
+		"list":   {"--diff", "--filters-dir <dir>", "PROTON_ACCESS_TOKEN"},
+		"copy":   {"--to <side>", "--all", "--dry-run", "--no-confirm", "--skip-lint", "--filters-dir <dir>"},
+		"delete": {"--from <side>", "--dry-run", "--no-confirm", "--filters-dir <dir>"},
+		"sync":   {"--to <side>", "--dry-run", "--skip-lint", "--no-confirm", "--no-create", "--no-update", "--no-delete", "--filters-dir <dir>", "--backup-dir <dir>"},
 	}
 	for path, wants := range want {
 		words := strings.Fields(path)
@@ -62,14 +61,14 @@ func TestHelp_PerCommand(t *testing.T) {
 				t.Errorf("%v: exit = %d, want 0", args, exit)
 			}
 			out := buf.String()
-			for _, s := range append(wants, "USAGE", path+" ", "[flags]", "INHERITED FLAGS", "--profile <name>", "--credentials-file <file>") {
+			for _, s := range append(wants, "USAGE", path+" ", "[flags]", "INHERITED FLAGS", "--account <name>", "--credentials-file <file>") {
 				if !strings.Contains(out, s) {
 					t.Errorf("%v: %q is missing from\n%s", args, s, out)
 				}
 			}
 			if _, own, found := strings.Cut(out, "\nFLAGS\n"); found {
 				own, _, _ = strings.Cut(own, "INHERITED FLAGS")
-				if strings.Contains(own, "--profile") || strings.Contains(own, "--credentials-file") {
+				if strings.Contains(own, "--account") || strings.Contains(own, "--credentials-file") {
 					t.Errorf("%v: a common flag is listed as the command's own:\n%s", args, own)
 				}
 			}
@@ -137,20 +136,23 @@ func TestMenu_EntriesAreCommands(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"[sync]", "sync to proton", "sync local", "", "[manage]", "copy", "delete", "rename", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "logout", "settings", "init", "update", "profile", "", "quit"}
+	want := []string{"[sync]", "sync to proton", "sync to local", "", "[manage]", "copy", "delete", "rename", "run", "backup", "", "[verify]", "lint", "list", "", "[general]", "login", "logout", "update", "choose account", "", "quit"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("menu = %q, want %q", shown, want)
 	}
 }
 
 func TestMenu_Layout(t *testing.T) {
+	setup(t, &fakeAPI{})
+	save(t, credentials.Keyring{}, "default", "uid", "token")
+	d.activeAccount = "default"
 	d.colour = false
-	rows := menuRows(menu, "settings")
+	rows := menuRows(menu, "update")
 	var text []string
 	for _, r := range rows {
 		text = append(text, plain(r.Text))
 	}
-	for _, want := range []string{"[sync]", "sync to proton  Make Proton match local filters", "sync local      Make local filters match Proton", "copy            Copy filters", "login           Sign in and save the session", "settings        Show or change settings", "quit"} {
+	for _, want := range []string{"[sync]", "sync to proton  Make Proton match local filters", "sync to local   Make local filters match Proton", "copy            Copy filters", "login           Sign in and save the session", "update          Update to the newest release", "quit"} {
 		if !slices.Contains(text, want) {
 			t.Errorf("%q is missing from the menu:\n%s", want, strings.Join(text, "\n"))
 		}
@@ -159,7 +161,7 @@ func TestMenu_Layout(t *testing.T) {
 		t.Errorf("the menu should start with a title that can't be chosen, with no gap of its own: %+v", rows[0])
 	}
 	for _, r := range rows {
-		if r.Focus != (plain(r.Text) == "settings        Show or change settings") {
+		if r.Focus != (plain(r.Text) == "update          Update to the newest release") {
 			t.Errorf("focus on %q", r.Text)
 		}
 	}

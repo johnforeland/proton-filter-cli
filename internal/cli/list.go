@@ -77,13 +77,13 @@ func showDiff(b both, name string) {
 
 func runList(args []string) int {
 	fs, common := newFlagSet("list")
-	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Compare with .sieve files in `dir` (default: the account's filters folder)")
 	showDiffs := fs.Bool("diff", false, "Also print the differences, git style")
 	exitCode := fs.Bool("exit-code", false, "Exit with 2 if the two sides differ, and print the table")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	dir, ok := resolveDir(*filtersDir, common.account())
+	dir, ok := filtersFolder(common, *filtersDir)
 	if !ok {
 		return 1
 	}

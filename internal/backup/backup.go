@@ -46,7 +46,7 @@ type Change struct {
 type Event struct {
 	Event      string   `json:"event"` // sync, copy, delete or restore
 	Time       string   `json:"time"`  // UTC, RFC 3339
-	Profile    string   `json:"profile"`
+	Account    string   `json:"account"`
 	Side       string   `json:"side"`           // the side that changes: local or proton
 	From       string   `json:"from,omitempty"` // sync and copy: where filters come from
 	To         string   `json:"to,omitempty"`

@@ -118,42 +118,28 @@ const (
 	sideProton = "proton"
 )
 
-// direction reads --from and --to. Giving one is enough; the other is the
-// remaining side. Neither given returns "", "".
-func direction(from, to string) (src, dst string, err error) {
-	for _, v := range []string{from, to} {
-		if v != "" && v != sideLocal && v != sideProton {
-			return "", "", fmt.Errorf("%q is not a side; use local or proton", v)
-		}
-	}
-	other := func(s string) string {
-		if s == sideLocal {
-			return sideProton
-		}
-		return sideLocal
-	}
-	switch {
-	case from == "" && to == "":
+// direction reads --to, the side that changes; the other side is the source.
+// Without it, both are "".
+func direction(to string) (src, dst string, err error) {
+	switch to {
+	case "":
 		return "", "", nil
-	case from == "":
-		from = other(to)
-	case to == "":
-		to = other(from)
+	case sideLocal:
+		return sideProton, sideLocal, nil
+	case sideProton:
+		return sideLocal, sideProton, nil
 	}
-	if from == to {
-		return "", "", fmt.Errorf("--from and --to are both %s; they must be different sides", from)
-	}
-	return from, to, nil
+	return "", "", fmt.Errorf("%q is not a side; use local or proton", to)
 }
 
 // ---- command ----
 
 func runSync(args []string) int {
 	fs, common := newFlagSet("sync")
-	from := fs.String("from", "", "Copy from `side`: local or proton")
 	to := fs.String("to", "", "Change `side`: local or proton")
 	dryRun := fs.Bool("dry-run", false, "Show the changes without making them")
-	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the filters-path setting)")
+	filtersDir := fs.String("filters-dir", "", "Local .sieve files are in `dir` (default: the account's filters folder)")
+	backupRoot := fs.String("backup-dir", "", "Keep backups in `dir` (default: the account's backups folder)")
 	noCreate := fs.Bool("no-create", false, "Don't create filters that only exist on the source side")
 	noUpdate := fs.Bool("no-update", false, "Don't update filters that differ")
 	noDelete := fs.Bool("no-delete", false, "Don't delete filters that only exist on the side being changed")
@@ -166,9 +152,9 @@ func runSync(args []string) int {
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	src, dst, err := direction(*from, *to)
+	src, dst, err := direction(*to)
 	if err == nil && src == "" {
-		err = fmt.Errorf("choose a direction: --from local --to proton, or --from proton --to local")
+		err = fmt.Errorf("choose the side to change: --to proton or --to local")
 	}
 	if err == nil && !*dryRun && (*showDiffs || *exitCode) {
 		err = fmt.Errorf("--diff and --exit-code need --dry-run")
@@ -179,7 +165,7 @@ func runSync(args []string) int {
 	}
 	toProton := dst == sideProton
 
-	set, dir, ok := loadContext(common, *filtersDir)
+	root, dir, ok := loadContext(common, *filtersDir, *backupRoot)
 	if !ok {
 		return 1
 	}
@@ -257,7 +243,7 @@ func runSync(args []string) int {
 		}
 		return 0
 	}
-	backup := backupDir(set, plan.dest())
+	backup := backupDir(root, plan.dest())
 
 	if !*noConfirm {
 		if !canAsk("changed") {
@@ -299,7 +285,7 @@ func runSync(args []string) int {
 		}
 		beforeState = protonState(remote)
 	}
-	backup, err = writeBackup(backup, set.BackupsKept, before, beforeState, chosen.event(common.account(), dir))
+	backup, err = writeBackup(backup, backupsKept, before, beforeState, chosen.event(common.account, dir))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: backing up the %s filters failed, so nothing was changed: %v\n", plan.dest(), err)
 		return 1

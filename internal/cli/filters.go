@@ -99,7 +99,7 @@ func loadLocal(dir string, missingOK bool) (map[string]string, bool) {
 			return map[string]string{}, true
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "error: the filters folder doesn't exist: %s\nPoint to yours with '%s settings filters-path <dir>', or pass --filters-dir <dir>.\n", paths.Tilde(dir), prog())
+			fmt.Fprintf(os.Stderr, "error: the filters folder doesn't exist: %s\n", paths.Tilde(dir))
 			return nil, false
 		}
 		fmt.Fprintf(os.Stderr, "error: loading filters from %q: %v\n", dir, err)

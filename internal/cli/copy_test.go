@@ -25,9 +25,9 @@ func TestCopy_Named(t *testing.T) {
 	// No direction, or both names and --all, is an error that changes nothing.
 	for _, args := range [][]string{
 		{"new", "--no-confirm"},
-		{"--from", "local", "--to", "proton", "--all", "new"},
-		{"--from", "local", "--to", "proton", "nope", "--no-confirm"},
-		{"--from", "local", "--to", "proton", "new"}, // no terminal, no --no-confirm
+		{"--to", "proton", "--all", "new"},
+		{"--to", "proton", "nope", "--no-confirm"},
+		{"--to", "proton", "new"}, // no terminal, no --no-confirm
 	} {
 		stdout(t, func() {
 			if exit := runCopy(append(args, "--filters-dir", dir)); exit != 1 {
@@ -41,14 +41,14 @@ func TestCopy_Named(t *testing.T) {
 
 	// Local → Proton: "new" is created, "old" is updated.
 	stdout(t, func() {
-		if exit := runCopy([]string{"--from", "local", "--to", "proton", "new", "old", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+		if exit := runCopy([]string{"--to", "proton", "new", "old", "--no-confirm", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
 	if m := f.mutations(); !slices.Equal(m, []string{"POST", "PUT"}) {
 		t.Errorf("mutations = %v, want a create and an update", m)
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	b, err := os.ReadFile(filepath.Join(app, "default", "backups", "proton", "20261220T143005Z", "old.sieve"))
 	if err != nil || string(b) != "keep;" {
 		t.Errorf("backup of Proton = %q, %v", b, err)
@@ -138,7 +138,7 @@ func TestCopy_Grid(t *testing.T) {
 		t.Errorf("the result doesn't say where the backups are:\n%s", out)
 	}
 	// Both sides were backed up before anything changed.
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	for _, side := range []string{"local", "proton"} {
 		if _, err := os.Stat(filepath.Join(app, "default", "backups", side, "20261220T143005Z")); err != nil {
 			t.Errorf("no backup of the %s side: %v", side, err)
@@ -167,7 +167,7 @@ func TestCopy_GridDirectionLimit(t *testing.T) {
 	atTerminal(t)
 	dir := dirWith(t, map[string]string{"old": "stop;"})
 	shown := gridAnswers(t, gridStep{press: "Cancel"})
-	stdout(t, func() { runCopy([]string{"--from", "local", "--filters-dir", dir}) })
+	stdout(t, func() { runCopy([]string{"--to", "proton", "--filters-dir", dir}) })
 	row := (*shown)[0][0]
 	if row[1].Disabled || !row[2].Disabled {
 		t.Errorf("--from local: local box disabled = %v, proton box disabled = %v", row[1].Disabled, row[2].Disabled)
@@ -312,7 +312,7 @@ func TestSyncFromProton(t *testing.T) {
 	dir := dirWith(t, map[string]string{"mine": "stop;"})
 	screenAnswers(t, screenStep{choose: "Sync filters"})
 	stdout(t, func() {
-		if exit := runSync([]string{"--from", "proton", "--filters-dir", dir}); exit != 0 {
+		if exit := runSync([]string{"--to", "local", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
@@ -356,7 +356,7 @@ func TestSyncToProton_NoLocalFilesWarnsInsteadOfRefusing(t *testing.T) {
 			t.Errorf("screen %d has no warning:\n%s", i, h)
 		}
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	ev := readEvent(t, filepath.Join(app, "default", "backups", "proton", "20261220T143005Z"))
 	if ev.Event != "sync" || ev.Side != "proton" || ev.From != "local" || ev.To != "proton" || ev.Time != "2026-12-20T14:30:05Z" {
 		t.Errorf("event = %+v", ev)
@@ -417,7 +417,7 @@ func TestSyncToLocal_NothingOnProtonWarns(t *testing.T) {
 	if got := contents(t, dir); len(got) != 0 {
 		t.Errorf("files left: %q", got)
 	}
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	backup := filepath.Join(app, "default", "backups", "local", "20261220T143005Z")
 	if b, err := os.ReadFile(filepath.Join(backup, "mine.sieve")); err != nil || string(b) != "stop;" {
 		t.Errorf("backup = %q, %v", b, err)
@@ -431,11 +431,11 @@ func TestCopy_BacksUpTheChangedSide(t *testing.T) {
 	fixTime(t)
 	dir := dirWith(t, map[string]string{"mine": "stop;"})
 	out := stdout(t, func() {
-		if exit := runCopy([]string{"--from", "proton", "--to", "local", "old", "--no-confirm", "--filters-dir", dir}); exit != 0 {
+		if exit := runCopy([]string{"--to", "local", "old", "--no-confirm", "--filters-dir", dir}); exit != 0 {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	backup := filepath.Join(app, "default", "backups", "local", "20261220T143005Z")
 	if b, err := os.ReadFile(filepath.Join(backup, "mine.sieve")); err != nil || string(b) != "stop;" {
 		t.Errorf("local backup = %q, %v", b, err)
@@ -467,7 +467,7 @@ func TestDelete_EventAndNotice(t *testing.T) {
 			t.Errorf("exit = %d", exit)
 		}
 	})
-	app, _ := d.appDir()
+	app, _ := d.cwd()
 	for side, want := range map[string]string{"local": "stop;", "proton": "keep;"} {
 		ev := readEvent(t, filepath.Join(app, "default", "backups", side, "20261220T143005Z"))
 		if ev.Event != "delete" || ev.Side != side || len(ev.Changes) != 1 || ev.Changes[0].Action != "delete" {

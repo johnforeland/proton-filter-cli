@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -116,6 +117,31 @@ func LoginWithQR(apiBase string, show ShowCodeFunc) (*Credentials, error) {
 		}
 		time.Sleep(forkPoll)
 	}
+}
+
+// Username is the signed-in account's name: its user name, or its email
+// address when it has none.
+func Username(apiBase, uid, accessToken string) (string, error) {
+	var resp struct {
+		Code  int    `json:"Code"`
+		Error string `json:"Error"`
+		User  struct {
+			Name  string `json:"Name"`
+			Email string `json:"Email"`
+		} `json:"User"`
+	}
+	status, err := call(&http.Client{Timeout: 30 * time.Second}, http.MethodGet, apiBase+"/core/v4/users",
+		&session{UID: uid, AccessToken: accessToken}, nil, nil, &resp)
+	if err != nil {
+		return "", fmt.Errorf("get the user name: %w", err)
+	}
+	if !ok(status, resp.Code) {
+		return "", responseError("get the user name", status, resp.Code, resp.Error, nil)
+	}
+	if name := cmp.Or(resp.User.Name, resp.User.Email); name != "" {
+		return name, nil
+	}
+	return "", errors.New("get the user name: Proton sent none")
 }
 
 // qrText is the code in Proton's format, "0:<user code>:<key>:<client ID>".

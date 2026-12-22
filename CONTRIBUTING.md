@@ -29,9 +29,9 @@ PROTON_TEST_USERNAME=...
 PROTON_TEST_PASSWORD=...
 ```
 
-The `pre-push` hook then refreshes that account's session in the `test` profile and sets the `PROTON_TEST_UID` and `PROTON_TEST_ACCESS_TOKEN` repository secrets with `gh`. Run it by hand with `make test-session`. Without `.env`, the hook skips this.
+The `pre-push` hook then refreshes that account's session in the `test` account and sets the `PROTON_TEST_UID` and `PROTON_TEST_ACCESS_TOKEN` repository secrets with `gh`. Run it by hand with `make test-session`. Without `.env`, the hook skips this.
 
-`make login`, `make list`, `make sync-dry-run` and `make sync` run the CLI with `--profile test` on `./examples`.
+`make login`, `make list`, `make sync-dry-run` and `make sync` run the CLI with `--account test` on `./examples`; their backups go to `./test`.
 
 ## Branches and pull requests
 

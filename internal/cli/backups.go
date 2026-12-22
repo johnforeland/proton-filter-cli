@@ -60,15 +60,15 @@ func when(at, now time.Time) string {
 
 func runBackup(args []string) int {
 	fs, common := newFlagSet("backup")
+	backupRoot := fs.String("backup-dir", "", "Show the backups in `dir` (default: the account's backups folder)")
 	if exit, ok := common.parse(fs, args); !ok {
 		return exit
 	}
-	set, err := loadSettings(common.account())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: settings: %v\n", err)
+	root, ok := backupFolder(common, *backupRoot)
+	if !ok {
 		return 1
 	}
-	entries, err := backup.List(set.BackupDir, sideProton, sideLocal)
+	entries, err := backup.List(root, sideProton, sideLocal)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: reading backups: %v\n", err)
 		return 1

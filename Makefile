@@ -10,7 +10,7 @@ setup:
 	git config core.hooksPath .githooks
 	@echo "Git hooks installed (.githooks/pre-push)"
 
-## Refresh the test profile's session and set CI's token (also run by pre-push).
+## Refresh the test account's session and set CI's token (also run by pre-push).
 test-session:
 	go run ./tools/test-session
 
@@ -32,24 +32,24 @@ test-verbose:
 clean:
 	rm -f $(BINARY)
 
-## These use the 'test' profile, never your default one.
-PROFILE := test
+## These use the 'test' account, never one of yours.
+ACCOUNT := test
 
 ## Log in to the test account and save its session in the keyring.
 login: build
-	./$(BINARY) login --profile $(PROFILE)
+	./$(BINARY) login --account $(ACCOUNT)
 
 ## Make the test account match FILTERS_DIR (asks first).
 sync: build
-	./$(BINARY) sync --from local --to proton --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync --to proton --account $(ACCOUNT) --filters-dir $(FILTERS_DIR)
 
 ## Preview changes without applying them.
 sync-dry-run: build
-	./$(BINARY) sync --from local --to proton --profile $(PROFILE) --dry-run --filters-dir $(FILTERS_DIR)
+	./$(BINARY) sync --to proton --account $(ACCOUNT) --dry-run --filters-dir $(FILTERS_DIR)
 
 ## Compare the test account's filters with FILTERS_DIR.
 list: build
-	./$(BINARY) list --profile $(PROFILE) --filters-dir $(FILTERS_DIR)
+	./$(BINARY) list --account $(ACCOUNT) --filters-dir $(FILTERS_DIR)
 
 ## Re-render docs/demo-sync.gif, docs/demo-run.gif and docs/demo-login.gif. Needs vhs and
 ## gifsicle. Runs a demo build (tag 'demo') against a mock Proton on
