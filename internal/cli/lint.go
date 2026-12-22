@@ -52,28 +52,12 @@ func runCheck(args []string) int {
 // problem as file:line:col. It reports whether all of them passed.
 func checkScripts(dir string, local map[string]string) bool {
 	ok := true
-	partial := 0
-	var exts []string
 	for _, name := range slices.Sorted(maps.Keys(local)) {
 		file := filepath.Join(dir, name+".sieve")
-		result := sieve.Check(file, local[name])
-		for _, p := range result.Problems {
+		for _, p := range sieve.Check(file, local[name]).Problems {
 			fmt.Fprintln(os.Stderr, safetext.Visible(p.String()))
 			ok = false
 		}
-		if len(result.Partial) > 0 {
-			partial++
-			for _, e := range result.Partial {
-				if !slices.Contains(exts, e) {
-					exts = append(exts, e)
-				}
-			}
-		}
-	}
-	if partial > 0 {
-		slices.Sort(exts)
-		fmt.Fprintf(os.Stderr, "note: %d of %d %s use %s, which lint can't run; only syntax and extensions were checked for those\n",
-			partial, len(local), plural(len(local), "filter", "filters"), strings.Join(exts, " or "))
 	}
 	return ok
 }
