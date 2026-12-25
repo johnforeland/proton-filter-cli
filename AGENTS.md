@@ -39,4 +39,6 @@ Go CLI (`proton-filter`) and library that syncs local `.sieve` files to Proton M
 - An account is chosen only by `--account`, the folders in the current directory or the person, never by an environment variable. Never fall back from one account, file or token to another.
 - Never print passwords or tokens. Keep `pkg/api` limited to `/mail/v4/filters` and `/mail/v4/messages/apply-filters` (the `run` command).
 - Branches: `feature/*`, `bug/*` or `breaking/*`. Every merge to `main` that passes CI publishes a release.
-- PR descriptions are short: a few bullets grouped under **Features**, **Bugs**, **Breaking**, **Refactor** and **Docs** (only the groups that apply), each saying what changed for the user, in a few words. No implementation details, test lists, internal reasoning, or references to private discussion or other tools.
+- Every change goes through a PR, never a direct push to `main`. When a feature or fix is done, open one (asking first where the person's own rules require it).
+- The PR description is the release text, word for word, so keep it short and simple: a few bullets grouped under **Features**, **Bugs**, **Breaking**, **Refactor** and **Docs** (only the groups that apply), each saying what changed for the user, in a few words. No implementation details, test lists, internal reasoning, or references to private discussion or other tools.
+- After every later push to a PR, update its description (`gh pr edit --body-file`) so it covers the whole PR, not only the last commit.
