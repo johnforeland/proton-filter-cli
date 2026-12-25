@@ -42,11 +42,3 @@ brews:
       assert_match version.to_s, shell_output("#{bin}/proton-filter --version")
     caveats: |
       Next: run `proton-filter init`, then `proton-filter login`.
-
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"

@@ -45,7 +45,7 @@ Name branches `feature/<name>`, `bug/<name>` or `breaking/<name>`. The pre-push 
 
 Pull requests are squash-merged. Every merge to `main` that passes CI is tagged and released with [GoReleaser](https://goreleaser.com/).
 
-Keep pull request descriptions short: a few bullets under **Features**, **Bugs**, **Breaking**, **Refactor** or **Docs**, saying what changed for users.
+Keep pull request descriptions short: a few bullets under **Features**, **Bugs**, **Breaking**, **Refactor** or **Docs**, saying what changed for users. The description becomes the release text, so keep it up to date.
 
 ## Ground rules
 

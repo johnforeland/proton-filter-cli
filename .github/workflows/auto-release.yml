@@ -11,6 +11,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  pull-requests: read
 
 jobs:
   tag-and-release:
@@ -68,6 +69,16 @@ jobs:
 
           echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
           echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "range=$RANGE" >> "$GITHUB_OUTPUT"
+
+      # The pull request descriptions. Before the tag, so a failure leaves none.
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RANGE: ${{ steps.bump.outputs.range }}
+        run: |
+          set -euo pipefail
+          scripts/release-notes.sh "$RANGE" | tee "$RUNNER_TEMP/release-notes.md"
 
       - name: Create and push tag
         id: tag
@@ -103,7 +114,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.6
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
